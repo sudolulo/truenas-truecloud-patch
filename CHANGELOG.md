@@ -6,8 +6,7 @@ is deliberate: see [Releasing](docs/releasing.md). Twelve releases were cut on
 live, every one of those interrupts every user. An alert people learn to ignore is
 worse than no alert, because one day it carries a security fix.
 
-## Unreleased
-
+## v0.9.0 — 2026-11-30
 ### Changed
 
 - **Wrappers are chosen from a verified upstream contract, not a version guess.** `patch/upstream_contract.py` inspects the exact functions the patch hooks and selects a provider profile (`dict` or `typed`) and a nested profile (`dict-async` for 24.10-25.10, `dict-sync` for 26-27, `typed-sync` for master/28-dev). Anything it does not recognise is refused, never patched on a guess.
