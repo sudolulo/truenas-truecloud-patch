@@ -1,0 +1,597 @@
+{
+  "shas": {
+    "25": "29ed02b8082f38494b0d2896bada8151f0d59716",
+    "27rc": "d83c3bf89aa4226c8fd1ef25dd273bdf447eb777",
+    "27": "c18dec796f241fbb5de707ec4aa6b97db3fcd57d",
+    "master": "19d6571460fcada2844e979cd74feb7cde3a69dd",
+    "2410": "dee0b599f18b9d158bd0eef9ca8276b954bf941f",
+    "2504": "244b717370fe35fb9eefc3096acfbc25f12b57b6"
+  },
+  "files": [
+    {
+      "tree": "2410",
+      "path": "plugins/cloud/crud.py",
+      "sha": "dee0b599f18b9d158bd0eef9ca8276b954bf941f",
+      "sha256": "32845d3d7f41703f228687e8fd19466590d24d7c8ab0088599f7cd6335ef8fa5",
+      "full_source_sha256": "32845d3d7f41703f228687e8fd19466590d24d7c8ab0088599f7cd6335ef8fa5",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/dee0b599f18b9d158bd0eef9ca8276b954bf941f/src/middlewared/middlewared/plugins/cloud/crud.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "2410",
+      "path": "plugins/cloud/remotes.py",
+      "sha": "dee0b599f18b9d158bd0eef9ca8276b954bf941f",
+      "sha256": "597a66854b081a3147db6323fab1645fd98e48a991c4635db716ed5742c2ab75",
+      "full_source_sha256": "597a66854b081a3147db6323fab1645fd98e48a991c4635db716ed5742c2ab75",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/dee0b599f18b9d158bd0eef9ca8276b954bf941f/src/middlewared/middlewared/plugins/cloud/remotes.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "2410",
+      "path": "plugins/cloud/snapshot.py",
+      "sha": "dee0b599f18b9d158bd0eef9ca8276b954bf941f",
+      "sha256": "61b5fa2da9076a81234cbf1dff8be408af0dcfea7449911c4331360a47e40700",
+      "full_source_sha256": "61b5fa2da9076a81234cbf1dff8be408af0dcfea7449911c4331360a47e40700",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/dee0b599f18b9d158bd0eef9ca8276b954bf941f/src/middlewared/middlewared/plugins/cloud/snapshot.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "2410",
+      "path": "plugins/cloud_backup/restic.py",
+      "sha": "dee0b599f18b9d158bd0eef9ca8276b954bf941f",
+      "sha256": "40140de8cf8f5b23f53bb9a0cac4df3859227b82a81e5f8aad8219685439fc6f",
+      "full_source_sha256": "40140de8cf8f5b23f53bb9a0cac4df3859227b82a81e5f8aad8219685439fc6f",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/dee0b599f18b9d158bd0eef9ca8276b954bf941f/src/middlewared/middlewared/plugins/cloud_backup/restic.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "2410",
+      "path": "plugins/cloud_backup/sync.py",
+      "sha": "dee0b599f18b9d158bd0eef9ca8276b954bf941f",
+      "sha256": "1c206fd20203fa6467e96e482e4045f0fa2fc49c17eeeb8b9e68cb795ee09d65",
+      "full_source_sha256": "1c206fd20203fa6467e96e482e4045f0fa2fc49c17eeeb8b9e68cb795ee09d65",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/dee0b599f18b9d158bd0eef9ca8276b954bf941f/src/middlewared/middlewared/plugins/cloud_backup/sync.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "2410",
+      "path": "plugins/zfs_/snapshot.py",
+      "sha": "dee0b599f18b9d158bd0eef9ca8276b954bf941f",
+      "sha256": "b64f211d8a515958ec080766f2d3ce5ac7377a14ced90a9a0da58eb8229929d5",
+      "full_source_sha256": "b64f211d8a515958ec080766f2d3ce5ac7377a14ced90a9a0da58eb8229929d5",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/dee0b599f18b9d158bd0eef9ca8276b954bf941f/src/middlewared/middlewared/plugins/zfs_/snapshot.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "2410",
+      "path": "rclone/remote/b2.py",
+      "sha": "dee0b599f18b9d158bd0eef9ca8276b954bf941f",
+      "sha256": "391e90beed0cd2ab248b8c2b6cf77d21ce86a5a751859474438f25dc5c837774",
+      "full_source_sha256": "391e90beed0cd2ab248b8c2b6cf77d21ce86a5a751859474438f25dc5c837774",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/dee0b599f18b9d158bd0eef9ca8276b954bf941f/src/middlewared/middlewared/rclone/remote/b2.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "2410",
+      "path": "utils/plugins.py",
+      "sha": "dee0b599f18b9d158bd0eef9ca8276b954bf941f",
+      "sha256": "6cc0694fff113b5e4dd07c45580578707f9069d32d1f01faf5b2f3a8793a651f",
+      "full_source_sha256": "6cc0694fff113b5e4dd07c45580578707f9069d32d1f01faf5b2f3a8793a651f",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/dee0b599f18b9d158bd0eef9ca8276b954bf941f/src/middlewared/middlewared/utils/plugins.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "25",
+      "path": "plugins/cloud/crud.py",
+      "sha": "29ed02b8082f38494b0d2896bada8151f0d59716",
+      "sha256": "039de854cc734555628b6216736b87d4e9a8b9426c1c22be8ea0632d1ca5fde8",
+      "full_source_sha256": "039de854cc734555628b6216736b87d4e9a8b9426c1c22be8ea0632d1ca5fde8",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/29ed02b8082f38494b0d2896bada8151f0d59716/src/middlewared/middlewared/plugins/cloud/crud.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "25",
+      "path": "plugins/cloud/remotes.py",
+      "sha": "29ed02b8082f38494b0d2896bada8151f0d59716",
+      "sha256": "597a66854b081a3147db6323fab1645fd98e48a991c4635db716ed5742c2ab75",
+      "full_source_sha256": "597a66854b081a3147db6323fab1645fd98e48a991c4635db716ed5742c2ab75",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/29ed02b8082f38494b0d2896bada8151f0d59716/src/middlewared/middlewared/plugins/cloud/remotes.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "25",
+      "path": "plugins/cloud/snapshot.py",
+      "sha": "29ed02b8082f38494b0d2896bada8151f0d59716",
+      "sha256": "7f1d33bc58a7bd2b200dbc3b974bba033599c3cf49401dadb25fef6522abaafe",
+      "full_source_sha256": "7f1d33bc58a7bd2b200dbc3b974bba033599c3cf49401dadb25fef6522abaafe",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/29ed02b8082f38494b0d2896bada8151f0d59716/src/middlewared/middlewared/plugins/cloud/snapshot.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "25",
+      "path": "plugins/cloud_backup/restic.py",
+      "sha": "29ed02b8082f38494b0d2896bada8151f0d59716",
+      "sha256": "b5f3574b702d4fe8f14351fdee1472067dd03fb43c7e0696d9f045c27c73c27f",
+      "full_source_sha256": "b5f3574b702d4fe8f14351fdee1472067dd03fb43c7e0696d9f045c27c73c27f",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/29ed02b8082f38494b0d2896bada8151f0d59716/src/middlewared/middlewared/plugins/cloud_backup/restic.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "25",
+      "path": "plugins/cloud_backup/sync.py",
+      "sha": "29ed02b8082f38494b0d2896bada8151f0d59716",
+      "sha256": "0b53ee863061ff05933daa1af10e828a4fcfc4a808ef9c7e3494fb8d9777d8c0",
+      "full_source_sha256": "0b53ee863061ff05933daa1af10e828a4fcfc4a808ef9c7e3494fb8d9777d8c0",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/29ed02b8082f38494b0d2896bada8151f0d59716/src/middlewared/middlewared/plugins/cloud_backup/sync.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "25",
+      "path": "plugins/pool_/snapshot.py",
+      "sha": "29ed02b8082f38494b0d2896bada8151f0d59716",
+      "sha256": "2d5d462473751af7b96070a014430126f8cb91eaba537c97151e3b2b0c642008",
+      "full_source_sha256": "2d5d462473751af7b96070a014430126f8cb91eaba537c97151e3b2b0c642008",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/29ed02b8082f38494b0d2896bada8151f0d59716/src/middlewared/middlewared/plugins/pool_/snapshot.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "25",
+      "path": "rclone/remote/b2.py",
+      "sha": "29ed02b8082f38494b0d2896bada8151f0d59716",
+      "sha256": "cdc9b54110ac125db333086dae2aa97cb661c757e7c598c7c61f0f4895d21312",
+      "full_source_sha256": "cdc9b54110ac125db333086dae2aa97cb661c757e7c598c7c61f0f4895d21312",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/29ed02b8082f38494b0d2896bada8151f0d59716/src/middlewared/middlewared/rclone/remote/b2.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "25",
+      "path": "utils/plugins.py",
+      "sha": "29ed02b8082f38494b0d2896bada8151f0d59716",
+      "sha256": "b8abc87e57863c3c9b996cbc0e2aed7ced2e6f23d3d60faaf253b3cd54b8e0c9",
+      "full_source_sha256": "b8abc87e57863c3c9b996cbc0e2aed7ced2e6f23d3d60faaf253b3cd54b8e0c9",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/29ed02b8082f38494b0d2896bada8151f0d59716/src/middlewared/middlewared/utils/plugins.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "2504",
+      "path": "plugins/cloud/crud.py",
+      "sha": "244b717370fe35fb9eefc3096acfbc25f12b57b6",
+      "sha256": "58faf4c04eb4e1b078d32f6fdea0ca548691101143e65c047433835e5ada1053",
+      "full_source_sha256": "58faf4c04eb4e1b078d32f6fdea0ca548691101143e65c047433835e5ada1053",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/244b717370fe35fb9eefc3096acfbc25f12b57b6/src/middlewared/middlewared/plugins/cloud/crud.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "2504",
+      "path": "plugins/cloud/remotes.py",
+      "sha": "244b717370fe35fb9eefc3096acfbc25f12b57b6",
+      "sha256": "597a66854b081a3147db6323fab1645fd98e48a991c4635db716ed5742c2ab75",
+      "full_source_sha256": "597a66854b081a3147db6323fab1645fd98e48a991c4635db716ed5742c2ab75",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/244b717370fe35fb9eefc3096acfbc25f12b57b6/src/middlewared/middlewared/plugins/cloud/remotes.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "2504",
+      "path": "plugins/cloud/snapshot.py",
+      "sha": "244b717370fe35fb9eefc3096acfbc25f12b57b6",
+      "sha256": "7f1d33bc58a7bd2b200dbc3b974bba033599c3cf49401dadb25fef6522abaafe",
+      "full_source_sha256": "7f1d33bc58a7bd2b200dbc3b974bba033599c3cf49401dadb25fef6522abaafe",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/244b717370fe35fb9eefc3096acfbc25f12b57b6/src/middlewared/middlewared/plugins/cloud/snapshot.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "2504",
+      "path": "plugins/cloud_backup/restic.py",
+      "sha": "244b717370fe35fb9eefc3096acfbc25f12b57b6",
+      "sha256": "e81d8e075eb6979320ad4805f23d2ec9bd9fa39740f78cb0ab5dafc124af0fcc",
+      "full_source_sha256": "e81d8e075eb6979320ad4805f23d2ec9bd9fa39740f78cb0ab5dafc124af0fcc",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/244b717370fe35fb9eefc3096acfbc25f12b57b6/src/middlewared/middlewared/plugins/cloud_backup/restic.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "2504",
+      "path": "plugins/cloud_backup/sync.py",
+      "sha": "244b717370fe35fb9eefc3096acfbc25f12b57b6",
+      "sha256": "0009270e92561bef93dce15c2d804a21ab0a474f46f590366697be6dc3ce8d7c",
+      "full_source_sha256": "0009270e92561bef93dce15c2d804a21ab0a474f46f590366697be6dc3ce8d7c",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/244b717370fe35fb9eefc3096acfbc25f12b57b6/src/middlewared/middlewared/plugins/cloud_backup/sync.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "2504",
+      "path": "plugins/zfs_/snapshot.py",
+      "sha": "244b717370fe35fb9eefc3096acfbc25f12b57b6",
+      "sha256": "c50b7b296cc0def6c6d64d62971457120a4cd300a6e82a9a5be900c3ebe17599",
+      "full_source_sha256": "c50b7b296cc0def6c6d64d62971457120a4cd300a6e82a9a5be900c3ebe17599",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/244b717370fe35fb9eefc3096acfbc25f12b57b6/src/middlewared/middlewared/plugins/zfs_/snapshot.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "2504",
+      "path": "rclone/remote/b2.py",
+      "sha": "244b717370fe35fb9eefc3096acfbc25f12b57b6",
+      "sha256": "ac2ce88989180170dc5678039d1668620e92702be9f6a6df48ce0244e47ff17d",
+      "full_source_sha256": "ac2ce88989180170dc5678039d1668620e92702be9f6a6df48ce0244e47ff17d",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/244b717370fe35fb9eefc3096acfbc25f12b57b6/src/middlewared/middlewared/rclone/remote/b2.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "2504",
+      "path": "utils/plugins.py",
+      "sha": "244b717370fe35fb9eefc3096acfbc25f12b57b6",
+      "sha256": "0d3b4dc0bd18216cc2e5931df46fc0633a5932b29185896ed81c3edfef348807",
+      "full_source_sha256": "0d3b4dc0bd18216cc2e5931df46fc0633a5932b29185896ed81c3edfef348807",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/244b717370fe35fb9eefc3096acfbc25f12b57b6/src/middlewared/middlewared/utils/plugins.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "27",
+      "path": "plugins/cloud/crud.py",
+      "sha": "c18dec796f241fbb5de707ec4aa6b97db3fcd57d",
+      "sha256": "3839d3f2c96e417fe9c1090644d3b99c025d040120d5e02b03dccec87eab0913",
+      "full_source_sha256": "3839d3f2c96e417fe9c1090644d3b99c025d040120d5e02b03dccec87eab0913",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/c18dec796f241fbb5de707ec4aa6b97db3fcd57d/src/middlewared/middlewared/plugins/cloud/crud.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "27",
+      "path": "plugins/cloud/remotes.py",
+      "sha": "c18dec796f241fbb5de707ec4aa6b97db3fcd57d",
+      "sha256": "e4d340ad4e6e01cf6b684e93e19945607510739e3a89fbf27b616e8a07981cb8",
+      "full_source_sha256": "e4d340ad4e6e01cf6b684e93e19945607510739e3a89fbf27b616e8a07981cb8",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/c18dec796f241fbb5de707ec4aa6b97db3fcd57d/src/middlewared/middlewared/plugins/cloud/remotes.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "27",
+      "path": "plugins/cloud/snapshot.py",
+      "sha": "c18dec796f241fbb5de707ec4aa6b97db3fcd57d",
+      "sha256": "629e60f291f604a610f817928b7edb06341b962e43ab25b97e9ab9e2b9a35ea9",
+      "full_source_sha256": "629e60f291f604a610f817928b7edb06341b962e43ab25b97e9ab9e2b9a35ea9",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/c18dec796f241fbb5de707ec4aa6b97db3fcd57d/src/middlewared/middlewared/plugins/cloud/snapshot.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "27",
+      "path": "plugins/cloud_backup/restic.py",
+      "sha": "c18dec796f241fbb5de707ec4aa6b97db3fcd57d",
+      "sha256": "6c709957ad5c1eb54695647f1fe3f6d0b356cc67dd46307b75b5254a709dff9c",
+      "full_source_sha256": "6c709957ad5c1eb54695647f1fe3f6d0b356cc67dd46307b75b5254a709dff9c",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/c18dec796f241fbb5de707ec4aa6b97db3fcd57d/src/middlewared/middlewared/plugins/cloud_backup/restic.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "27",
+      "path": "plugins/cloud_backup/sync.py",
+      "sha": "c18dec796f241fbb5de707ec4aa6b97db3fcd57d",
+      "sha256": "84b22bbf942458fa754fb26a31099a57d46475edbfcf300694ac5b3c2a65b87e",
+      "full_source_sha256": "84b22bbf942458fa754fb26a31099a57d46475edbfcf300694ac5b3c2a65b87e",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/c18dec796f241fbb5de707ec4aa6b97db3fcd57d/src/middlewared/middlewared/plugins/cloud_backup/sync.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "27",
+      "path": "plugins/pool_/snapshot.py",
+      "sha": "c18dec796f241fbb5de707ec4aa6b97db3fcd57d",
+      "sha256": "3933b7335d6966b32e2e109b20940d0c515eeccc1bac5200d33adaf24ecd3861",
+      "full_source_sha256": "3933b7335d6966b32e2e109b20940d0c515eeccc1bac5200d33adaf24ecd3861",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/c18dec796f241fbb5de707ec4aa6b97db3fcd57d/src/middlewared/middlewared/plugins/pool_/snapshot.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "27",
+      "path": "rclone/remote/b2.py",
+      "sha": "c18dec796f241fbb5de707ec4aa6b97db3fcd57d",
+      "sha256": "022ac47ab9e231e6e32c2ffda15d4beafce155b7574da42af67b20d85482b9e3",
+      "full_source_sha256": "022ac47ab9e231e6e32c2ffda15d4beafce155b7574da42af67b20d85482b9e3",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/c18dec796f241fbb5de707ec4aa6b97db3fcd57d/src/middlewared/middlewared/rclone/remote/b2.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "27",
+      "path": "utils/plugins.py",
+      "sha": "c18dec796f241fbb5de707ec4aa6b97db3fcd57d",
+      "sha256": "61c9f31b55b607d472b3bffc99dd3947f49467e2d3a465d0eb8452dc532d8a8e",
+      "full_source_sha256": "61c9f31b55b607d472b3bffc99dd3947f49467e2d3a465d0eb8452dc532d8a8e",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/c18dec796f241fbb5de707ec4aa6b97db3fcd57d/src/middlewared/middlewared/utils/plugins.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "27rc",
+      "path": "plugins/cloud/crud.py",
+      "sha": "d83c3bf89aa4226c8fd1ef25dd273bdf447eb777",
+      "sha256": "c0c4d56a5e4c3cce47847a694f039caf33c9ec6a711daabb2298799a73989cea",
+      "full_source_sha256": "c0c4d56a5e4c3cce47847a694f039caf33c9ec6a711daabb2298799a73989cea",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/d83c3bf89aa4226c8fd1ef25dd273bdf447eb777/src/middlewared/middlewared/plugins/cloud/crud.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "27rc",
+      "path": "plugins/cloud/remotes.py",
+      "sha": "d83c3bf89aa4226c8fd1ef25dd273bdf447eb777",
+      "sha256": "e4d340ad4e6e01cf6b684e93e19945607510739e3a89fbf27b616e8a07981cb8",
+      "full_source_sha256": "e4d340ad4e6e01cf6b684e93e19945607510739e3a89fbf27b616e8a07981cb8",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/d83c3bf89aa4226c8fd1ef25dd273bdf447eb777/src/middlewared/middlewared/plugins/cloud/remotes.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "27rc",
+      "path": "plugins/cloud/snapshot.py",
+      "sha": "d83c3bf89aa4226c8fd1ef25dd273bdf447eb777",
+      "sha256": "629e60f291f604a610f817928b7edb06341b962e43ab25b97e9ab9e2b9a35ea9",
+      "full_source_sha256": "629e60f291f604a610f817928b7edb06341b962e43ab25b97e9ab9e2b9a35ea9",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/d83c3bf89aa4226c8fd1ef25dd273bdf447eb777/src/middlewared/middlewared/plugins/cloud/snapshot.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "27rc",
+      "path": "plugins/cloud_backup/restic.py",
+      "sha": "d83c3bf89aa4226c8fd1ef25dd273bdf447eb777",
+      "sha256": "ede3783d02d6b2d21e861a0e0df8825a75dd0339f338bf080937ff14f8887f2c",
+      "full_source_sha256": "ede3783d02d6b2d21e861a0e0df8825a75dd0339f338bf080937ff14f8887f2c",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/d83c3bf89aa4226c8fd1ef25dd273bdf447eb777/src/middlewared/middlewared/plugins/cloud_backup/restic.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "27rc",
+      "path": "plugins/cloud_backup/sync.py",
+      "sha": "d83c3bf89aa4226c8fd1ef25dd273bdf447eb777",
+      "sha256": "84b22bbf942458fa754fb26a31099a57d46475edbfcf300694ac5b3c2a65b87e",
+      "full_source_sha256": "84b22bbf942458fa754fb26a31099a57d46475edbfcf300694ac5b3c2a65b87e",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/d83c3bf89aa4226c8fd1ef25dd273bdf447eb777/src/middlewared/middlewared/plugins/cloud_backup/sync.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "27rc",
+      "path": "plugins/pool_/snapshot.py",
+      "sha": "d83c3bf89aa4226c8fd1ef25dd273bdf447eb777",
+      "sha256": "60d680a2b70edf3851abdf60a1129b92479e11139ab2694d81b2a74aef5868ae",
+      "full_source_sha256": "60d680a2b70edf3851abdf60a1129b92479e11139ab2694d81b2a74aef5868ae",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/d83c3bf89aa4226c8fd1ef25dd273bdf447eb777/src/middlewared/middlewared/plugins/pool_/snapshot.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "27rc",
+      "path": "rclone/remote/b2.py",
+      "sha": "d83c3bf89aa4226c8fd1ef25dd273bdf447eb777",
+      "sha256": "022ac47ab9e231e6e32c2ffda15d4beafce155b7574da42af67b20d85482b9e3",
+      "full_source_sha256": "022ac47ab9e231e6e32c2ffda15d4beafce155b7574da42af67b20d85482b9e3",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/d83c3bf89aa4226c8fd1ef25dd273bdf447eb777/src/middlewared/middlewared/rclone/remote/b2.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "27rc",
+      "path": "rclone/remote/s3.py",
+      "sha": "d83c3bf89aa4226c8fd1ef25dd273bdf447eb777",
+      "sha256": "c150dd4d8c8756b299612e558abca499979db52bbbb1d76fea0db48e17219aa5",
+      "full_source_sha256": "c150dd4d8c8756b299612e558abca499979db52bbbb1d76fea0db48e17219aa5",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/d83c3bf89aa4226c8fd1ef25dd273bdf447eb777/src/middlewared/middlewared/rclone/remote/s3.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "27rc",
+      "path": "utils/plugins.py",
+      "sha": "d83c3bf89aa4226c8fd1ef25dd273bdf447eb777",
+      "sha256": "61c9f31b55b607d472b3bffc99dd3947f49467e2d3a465d0eb8452dc532d8a8e",
+      "full_source_sha256": "61c9f31b55b607d472b3bffc99dd3947f49467e2d3a465d0eb8452dc532d8a8e",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/d83c3bf89aa4226c8fd1ef25dd273bdf447eb777/src/middlewared/middlewared/utils/plugins.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "master",
+      "path": "api/v28_0_0/cloud.py",
+      "sha": "19d6571460fcada2844e979cd74feb7cde3a69dd",
+      "sha256": "1ce44d3a47ffeffd0106819bc5a9ed1b2eb72f966b79e6f9429d0483feff8602",
+      "full_source_sha256": "1ce44d3a47ffeffd0106819bc5a9ed1b2eb72f966b79e6f9429d0483feff8602",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/19d6571460fcada2844e979cd74feb7cde3a69dd/src/middlewared/middlewared/api/v28_0_0/cloud.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "master",
+      "path": "api/v28_0_0/cloud_backup.py",
+      "sha": "19d6571460fcada2844e979cd74feb7cde3a69dd",
+      "sha256": "1b72882456c670d7538bd967f065b5a281cbd37e103426bcbbf452875d6d1ca0",
+      "full_source_sha256": "1b72882456c670d7538bd967f065b5a281cbd37e103426bcbbf452875d6d1ca0",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/19d6571460fcada2844e979cd74feb7cde3a69dd/src/middlewared/middlewared/api/v28_0_0/cloud_backup.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "master",
+      "path": "api/v28_0_0/cloud_credential.py",
+      "sha": "19d6571460fcada2844e979cd74feb7cde3a69dd",
+      "sha256": "9a673ca7a17d208f53a13d3b31a12e81803b6f149b292be90dc23464c31c478b",
+      "full_source_sha256": "9a673ca7a17d208f53a13d3b31a12e81803b6f149b292be90dc23464c31c478b",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/19d6571460fcada2844e979cd74feb7cde3a69dd/src/middlewared/middlewared/api/v28_0_0/cloud_credential.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "master",
+      "path": "api/v28_0_0/cloud_sync_providers.py",
+      "sha": "19d6571460fcada2844e979cd74feb7cde3a69dd",
+      "sha256": "e666371389aabeef0e0c6587f58cab6cede5ae872c5485d24adb514924b5bdf9",
+      "full_source_sha256": "e666371389aabeef0e0c6587f58cab6cede5ae872c5485d24adb514924b5bdf9",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/19d6571460fcada2844e979cd74feb7cde3a69dd/src/middlewared/middlewared/api/v28_0_0/cloud_sync_providers.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "master",
+      "path": "plugins/cloud/crud.py",
+      "sha": "19d6571460fcada2844e979cd74feb7cde3a69dd",
+      "sha256": "b5764815c595aef3d3a51370391644df421d972fa812aa9f640bbdf855b1763d",
+      "full_source_sha256": "b5764815c595aef3d3a51370391644df421d972fa812aa9f640bbdf855b1763d",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/19d6571460fcada2844e979cd74feb7cde3a69dd/src/middlewared/middlewared/plugins/cloud/crud.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "master",
+      "path": "plugins/cloud/path.py",
+      "sha": "19d6571460fcada2844e979cd74feb7cde3a69dd",
+      "sha256": "5ba37bbe71707c90bb698542d80bf483c512fcb8cf55bbcdbaef5c77fd5089d9",
+      "full_source_sha256": "5ba37bbe71707c90bb698542d80bf483c512fcb8cf55bbcdbaef5c77fd5089d9",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/19d6571460fcada2844e979cd74feb7cde3a69dd/src/middlewared/middlewared/plugins/cloud/path.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "master",
+      "path": "plugins/cloud/rclone/base.py",
+      "sha": "19d6571460fcada2844e979cd74feb7cde3a69dd",
+      "sha256": "695f8ad3ecd050cac08e2fe00164e2452be063e55fd0222171b1250db815e5b8",
+      "full_source_sha256": "695f8ad3ecd050cac08e2fe00164e2452be063e55fd0222171b1250db815e5b8",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/19d6571460fcada2844e979cd74feb7cde3a69dd/src/middlewared/middlewared/plugins/cloud/rclone/base.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "master",
+      "path": "plugins/cloud/rclone/remote/b2.py",
+      "sha": "19d6571460fcada2844e979cd74feb7cde3a69dd",
+      "sha256": "d0ae66c63cd9dd92cf3a0f18c4af6e1f3b41baaaca2b0a97893d35d0e4aeb83e",
+      "full_source_sha256": "d0ae66c63cd9dd92cf3a0f18c4af6e1f3b41baaaca2b0a97893d35d0e4aeb83e",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/19d6571460fcada2844e979cd74feb7cde3a69dd/src/middlewared/middlewared/plugins/cloud/rclone/remote/b2.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "master",
+      "path": "plugins/cloud/rclone/remote/s3.py",
+      "sha": "19d6571460fcada2844e979cd74feb7cde3a69dd",
+      "sha256": "b570fb7b4dbd7e0e133fae6d7c7d6b3a4f6b98bdab017d46ee10cbc9e111723b",
+      "full_source_sha256": "b570fb7b4dbd7e0e133fae6d7c7d6b3a4f6b98bdab017d46ee10cbc9e111723b",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/19d6571460fcada2844e979cd74feb7cde3a69dd/src/middlewared/middlewared/plugins/cloud/rclone/remote/s3.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "master",
+      "path": "plugins/cloud/rclone/remote/storjix.py",
+      "sha": "19d6571460fcada2844e979cd74feb7cde3a69dd",
+      "sha256": "f20856b883b80e0d3a00da26c8d1f91f227e6957d6bf30d9f7a407b3a2241af0",
+      "full_source_sha256": "f20856b883b80e0d3a00da26c8d1f91f227e6957d6bf30d9f7a407b3a2241af0",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/19d6571460fcada2844e979cd74feb7cde3a69dd/src/middlewared/middlewared/plugins/cloud/rclone/remote/storjix.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "master",
+      "path": "plugins/cloud/remotes.py",
+      "sha": "19d6571460fcada2844e979cd74feb7cde3a69dd",
+      "sha256": "5edb1e04e3870d12637b0d29cb4033a04369fb0c8ded6979db95d4a0664cbf17",
+      "full_source_sha256": "5edb1e04e3870d12637b0d29cb4033a04369fb0c8ded6979db95d4a0664cbf17",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/19d6571460fcada2844e979cd74feb7cde3a69dd/src/middlewared/middlewared/plugins/cloud/remotes.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "master",
+      "path": "plugins/cloud/snapshot.py",
+      "sha": "19d6571460fcada2844e979cd74feb7cde3a69dd",
+      "sha256": "388c50acbb2a698ef20d0dbe05e32b76f256c54ae16106c2b513bf187e0b6bbb",
+      "full_source_sha256": "388c50acbb2a698ef20d0dbe05e32b76f256c54ae16106c2b513bf187e0b6bbb",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/19d6571460fcada2844e979cd74feb7cde3a69dd/src/middlewared/middlewared/plugins/cloud/snapshot.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "master",
+      "path": "plugins/cloud_backup/__init__.py",
+      "sha": "19d6571460fcada2844e979cd74feb7cde3a69dd",
+      "sha256": "dde45d93c49c4e227a59d89ce62156cd340456d17b2b054d61779f8bb5d5aefa",
+      "full_source_sha256": "dde45d93c49c4e227a59d89ce62156cd340456d17b2b054d61779f8bb5d5aefa",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/19d6571460fcada2844e979cd74feb7cde3a69dd/src/middlewared/middlewared/plugins/cloud_backup/__init__.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "master",
+      "path": "plugins/cloud_backup/crud.py",
+      "sha": "19d6571460fcada2844e979cd74feb7cde3a69dd",
+      "sha256": "de9e574a1f9535de4f3c0984b856e892493b22aa0063540277466ebfb957335f",
+      "full_source_sha256": "de9e574a1f9535de4f3c0984b856e892493b22aa0063540277466ebfb957335f",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/19d6571460fcada2844e979cd74feb7cde3a69dd/src/middlewared/middlewared/plugins/cloud_backup/crud.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "master",
+      "path": "plugins/cloud_backup/init.py",
+      "sha": "19d6571460fcada2844e979cd74feb7cde3a69dd",
+      "sha256": "d77681d7c6e3a3b875181217e15a774ff1fda0b711b214c9de37e3882a1842ca",
+      "full_source_sha256": "d77681d7c6e3a3b875181217e15a774ff1fda0b711b214c9de37e3882a1842ca",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/19d6571460fcada2844e979cd74feb7cde3a69dd/src/middlewared/middlewared/plugins/cloud_backup/init.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "master",
+      "path": "plugins/cloud_backup/restic.py",
+      "sha": "19d6571460fcada2844e979cd74feb7cde3a69dd",
+      "sha256": "ee3ab6ac8f2a9fe78547eae22bbbb056e484689ce2e03b776ad6b572de3ab567",
+      "full_source_sha256": "ee3ab6ac8f2a9fe78547eae22bbbb056e484689ce2e03b776ad6b572de3ab567",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/19d6571460fcada2844e979cd74feb7cde3a69dd/src/middlewared/middlewared/plugins/cloud_backup/restic.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "master",
+      "path": "plugins/cloud_backup/restore.py",
+      "sha": "19d6571460fcada2844e979cd74feb7cde3a69dd",
+      "sha256": "bc7a2c8f52cf020b82b33301f75a76344a0c3f5979490ea6202a7b9f47e465d1",
+      "full_source_sha256": "bc7a2c8f52cf020b82b33301f75a76344a0c3f5979490ea6202a7b9f47e465d1",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/19d6571460fcada2844e979cd74feb7cde3a69dd/src/middlewared/middlewared/plugins/cloud_backup/restore.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "master",
+      "path": "plugins/cloud_backup/snapshot.py",
+      "sha": "19d6571460fcada2844e979cd74feb7cde3a69dd",
+      "sha256": "8f1a961ab52ced63af78ca678bef07f66d4d4e1a9323ccf1c83974045236173a",
+      "full_source_sha256": "8f1a961ab52ced63af78ca678bef07f66d4d4e1a9323ccf1c83974045236173a",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/19d6571460fcada2844e979cd74feb7cde3a69dd/src/middlewared/middlewared/plugins/cloud_backup/snapshot.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "master",
+      "path": "plugins/cloud_backup/sync.py",
+      "sha": "19d6571460fcada2844e979cd74feb7cde3a69dd",
+      "sha256": "8afddcbc2f98978913de5c6c9632fa956b2eb85571f24c1d9dd76087320999d3",
+      "full_source_sha256": "8afddcbc2f98978913de5c6c9632fa956b2eb85571f24c1d9dd76087320999d3",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/19d6571460fcada2844e979cd74feb7cde3a69dd/src/middlewared/middlewared/plugins/cloud_backup/sync.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "master",
+      "path": "plugins/cloud_backup/utils.py",
+      "sha": "19d6571460fcada2844e979cd74feb7cde3a69dd",
+      "sha256": "b5ae7ff0153435b846d6e8dc5ec6f87d79111fab55a5ba84ba02dd435dc87b6f",
+      "full_source_sha256": "b5ae7ff0153435b846d6e8dc5ec6f87d79111fab55a5ba84ba02dd435dc87b6f",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/19d6571460fcada2844e979cd74feb7cde3a69dd/src/middlewared/middlewared/plugins/cloud_backup/utils.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "master",
+      "path": "plugins/pool_/snapshot.py",
+      "sha": "19d6571460fcada2844e979cd74feb7cde3a69dd",
+      "sha256": "225fa41d903d5d93296e769afafe2a3db32d3937cb307fb14189653abcbd47d9",
+      "full_source_sha256": "225fa41d903d5d93296e769afafe2a3db32d3937cb307fb14189653abcbd47d9",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/19d6571460fcada2844e979cd74feb7cde3a69dd/src/middlewared/middlewared/plugins/pool_/snapshot.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "master",
+      "path": "service/context.py",
+      "sha": "19d6571460fcada2844e979cd74feb7cde3a69dd",
+      "sha256": "51c8942a0c78bb539183150f167931624711d9d9f8e2747b0add0a79a6811b56",
+      "full_source_sha256": "51c8942a0c78bb539183150f167931624711d9d9f8e2747b0add0a79a6811b56",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/19d6571460fcada2844e979cd74feb7cde3a69dd/src/middlewared/middlewared/service/context.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "master",
+      "path": "service/part.py",
+      "sha": "19d6571460fcada2844e979cd74feb7cde3a69dd",
+      "sha256": "0f861f76f898f849732ecc4c4d0a9776bc42a3c308c8a892f51d6b30ab9f5937",
+      "full_source_sha256": "0f861f76f898f849732ecc4c4d0a9776bc42a3c308c8a892f51d6b30ab9f5937",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/19d6571460fcada2844e979cd74feb7cde3a69dd/src/middlewared/middlewared/service/part.py",
+      "excerpt_ranges": null
+    },
+    {
+      "tree": "master",
+      "path": "utils/plugins.py",
+      "sha": "19d6571460fcada2844e979cd74feb7cde3a69dd",
+      "sha256": "500d16c0c0121f32a4800749eff4ec47f1c86742c90f34d843d0170238ba9de9",
+      "full_source_sha256": "500d16c0c0121f32a4800749eff4ec47f1c86742c90f34d843d0170238ba9de9",
+      "url": "https://raw.githubusercontent.com/truenas/middleware/19d6571460fcada2844e979cd74feb7cde3a69dd/src/middlewared/middlewared/utils/plugins.py",
+      "excerpt_ranges": null
+    }
+  ]
+}

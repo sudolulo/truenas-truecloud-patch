@@ -47,8 +47,16 @@ import ast
 import hashlib
 import json
 import os
+import re
 import sys
 import urllib.request
+from pathlib import Path
+
+# Also usable as a directly executed tools/ script on an installed patch tree.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from patch.upstream_contract import (  # noqa: E402
+    Unreadable, parse_contract_source, select_contract,
+)
 
 PROVIDERS = "providers"
 NESTED = "nested"
@@ -298,8 +306,8 @@ def check_call(c: MiddlewareCall, src: str | None,
         )
 
     try:
-        tree = ast.parse(_stock(src))
-    except SyntaxError as e:
+        tree = parse_contract_source(_stock(src), path)
+    except Unreadable as e:
         return "unknown", f"{path} does not parse: {e}"
 
     # Find the CLASS that declares this namespace, and look for the method THERE.
@@ -525,8 +533,8 @@ def check_source(a: Assumption, src: str | None) -> tuple[str, str | None]:
         return "broken", f"{a.path} does not exist, so `{a.symbol}` is gone"
 
     try:
-        tree = ast.parse(src)
-    except SyntaxError as e:
+        tree = parse_contract_source(src, a.path)
+    except Unreadable as e:
         return "unknown", f"{a.path} does not parse: {e}"
 
     node = _find(tree, a.symbol)
@@ -564,17 +572,6 @@ def check_source(a: Assumption, src: str | None) -> tuple[str, str | None]:
 
 
 # ── sources ──────────────────────────────────────────────────────────────────
-
-class Unreadable(Exception):
-    """The source could not be READ. That is not the same as it not existing.
-
-    Folding these together is how a network blip becomes "iX deleted six files",
-    which becomes "both modules are broken", which becomes a bug report, a red
-    support matrix pushed to the README, and -- on a real box -- a module declining
-    to apply. A transient failure must never be able to say anything about
-    middleware.
-    """
-
 
 def _fetch(ref: str, path: str) -> str | None:
     """Source at `ref`, None if iX genuinely does not have that file (404).
@@ -626,7 +623,7 @@ def _stock(text: str) -> str:
     return text.split("\n# TRUECLOUD_PATCH", 1)[0]
 
 
-def check(loader, modules=None) -> dict:
+def _check_signatures(loader, modules=None) -> dict:
     """Check every assumption. `loader(path) -> source|None`, may raise Unreadable.
 
     Returns {module: {"ok", "native", "unknown", "problems"}}.
@@ -781,8 +778,110 @@ def async_flavour_tree(root: str) -> bool | None:
     return async_flavour(lambda p: _read(root, p))
 
 
+def check(loader, modules=None) -> dict:
+    """Shared bounded selection, with additive profile/layout metadata."""
+    cache = {}
+
+    def source(path):
+        if path not in cache:
+            cache[path] = loader(path)
+        return cache[path]
+
+    selection = select_contract(source)
+    out = {m: {'ok': True, 'native': False, 'unknown': False, 'problems': [],
+               'profile': selection.provider_profile if m == PROVIDERS else selection.nested_profile,
+               'layout': selection.layout.id if selection.layout else None}
+           for m in (modules or [PROVIDERS, NESTED])}
+    for problem in selection.problems:
+        if problem['module'] not in out:
+            continue
+        result = out[problem['module']]
+        result['problems'].append({k: v for k, v in problem.items() if k != 'module'})
+        if problem['state'] == 'broken':
+            result['ok'] = False
+        else:
+            result['unknown'] = True
+
+    # Like apply.sh, recognize no native B2 contract yet: none of the audited
+    # pinned implementations provides one. A method override or string/dict return
+    # says nothing about credential flow and repository construction. Keep native
+    # false rather than inventing evidence for destructive retirement. Independent
+    # profile/unknown/broken results above still govern injection eligibility.
+    return out
+
+
+def _ls_remote_shas(remote, patterns):
+    """[(sha, refname)] for exactly these ref names on `remote`."""
+    import subprocess
+
+    out = subprocess.run(
+        ["git", "ls-remote", remote, *patterns],
+        capture_output=True, text=True, check=True, timeout=60,
+    ).stdout
+    pairs = []
+    for line in out.splitlines():
+        sha, _, name = line.partition("\t")
+        pairs.append((sha.strip(), name.strip()))
+    return pairs
+
+
+_SHA = re.compile(r"[0-9a-f]{40}")
+
+
+def resolve_ref(ref: str, remote: str | None = None) -> str:
+    """The ONE commit `ref` names right now, or Unreadable.
+
+    Every file of a row is fetched at this commit. Fetching ~30 files by a moving
+    branch name could otherwise stitch two commits into one verdict when iX pushes
+    mid-run, and nothing recorded which commit a row described. A literal 40-hex SHA
+    is already pinned. An annotated tag resolves to the commit it peels to; a name
+    that is both a branch and a tag, missing, or malformed is unreadable, never
+    guessed.
+    """
+    if _SHA.fullmatch(ref):
+        return ref
+    remote = remote or REPO
+    head, tag = f"refs/heads/{ref}", f"refs/tags/{ref}"
+    try:
+        found = {name: sha for sha, name in
+                 _ls_remote_shas(remote, [head, tag, f"{tag}^{{}}"])}
+    except Exception as e:
+        raise Unreadable(f"cannot resolve {ref}: {e!r}") from e
+    branch_sha = found.get(head)
+    tag_sha = found.get(f"{tag}^{{}}") or found.get(tag)
+    if branch_sha and tag_sha:
+        raise Unreadable(f"{ref} is ambiguous: both a branch and a tag")
+    sha = branch_sha or tag_sha
+    if not sha:
+        raise Unreadable(f"{ref} does not exist on {remote}")
+    if not _SHA.fullmatch(sha):
+        raise Unreadable(f"{ref} resolved to a malformed id {sha!r}")
+    return sha
+
+
+def _uninspected(detail: str, modules=None) -> dict:
+    """Every module unknown: nothing about this ref could be read."""
+    return {
+        m: {"ok": True, "native": False, "unknown": True, "profile": None,
+            "layout": None,
+            "problems": [{"id": "ref-resolution", "detail": detail, "state": "unknown",
+                          "why": "every file of a row is read at one resolved commit; "
+                                 "without one nothing about it was inspected"}]}
+        for m in (modules or [PROVIDERS, NESTED])
+    }
+
+
+def check_pinned(ref: str, modules=None, remote: str | None = None):
+    """(sha | None, result): resolve once, then read every file at that commit."""
+    try:
+        sha = resolve_ref(ref, remote)
+    except Unreadable as e:
+        return None, _uninspected(str(e), modules)
+    return sha, check(lambda p: _fetch(sha, p), modules)
+
+
 def check_ref(ref: str, modules=None) -> dict:
-    return check(lambda p: _fetch(ref, p), modules)
+    return check_pinned(ref, modules)[1]
 
 
 def check_tree(root: str, modules=None) -> dict:
@@ -905,11 +1004,18 @@ def discover_refs(remote: str = REPO) -> list[str]:
     # release/24.10-RC.2 still exists, and the nested module does not apply to it,
     # but 24.10 shipped long ago and TS-24.10.2.4 is fine. Reporting it would be a
     # standing red row in the matrix for a version nobody can install.
+    # An unshipped line counts once it has a BETA/RC branch; its plain GA branch
+    # (release/27.0.0 before TS-27.0.0 is tagged) then supersedes the RC as the
+    # newest ref of that line. A plain branch of a line with no prerelease at all
+    # (the 25.20 typo) still never qualifies.
+    prerelease_lines = {
+        _version_of(h)[0][:2] for h in release_heads
+        if ("-BETA" in h or "-RC" in h) and _version_of(h)
+    }
     upcoming = [
-        h for h in _newest_per_line([
-            h for h in release_heads if "-BETA" in h or "-RC" in h
-        ])
-        if _version_of(h)[0][:2] not in newest_shipped
+        h for h in _newest_per_line(release_heads)
+        if _version_of(h)[0][:2] in prerelease_lines
+        and _version_of(h)[0][:2] not in newest_shipped
     ]
 
     # The next maintenance release of a line that HAS shipped: branched, untagged,
@@ -942,9 +1048,10 @@ def matrix(refs=None, remote: str = REPO) -> list[dict]:
     """Check every release line. Returns one row per ref."""
     rows = []
     for ref in (refs or discover_refs(remote)):
-        result = check(lambda p, r=ref: _fetch(r, p))
+        sha, result = check_pinned(ref, remote=remote)
         rows.append({
             "ref": ref,
+            "sha": sha,
             "unreleased": is_unreleased(ref),
             "modules": result,
         })
@@ -952,21 +1059,23 @@ def matrix(refs=None, remote: str = REPO) -> list[dict]:
 
 
 def _verdict(r: dict) -> str:
-    """BROKEN outranks native, which outranks unknown.
+    """BROKEN outranks unknown, which outranks native, which outranks ok.
 
     "native" used to win outright, which meant a module that was BOTH broken and
     apparently-native rendered as good news: green CI, no bug report, and a README
     row telling users the feature went native while it was in fact broken. A proven
     violation is the strongest signal here and must never be masked by a weaker one
     -- and the native probe is only a substring match on iX's source, so it is
-    exactly the weaker one.
+    exactly the weaker one. For the same reason a module that could not be fully
+    inspected is unknown even if something looked native: retirement is a
+    destructive conclusion and must not rest on a partial read.
     """
     if not r["ok"]:
         return "BROKEN"
-    if r["native"]:
-        return "native"
     if r["unknown"]:
         return "unknown"
+    if r["native"]:
+        return "native"
     return "ok"
 
 
@@ -996,15 +1105,17 @@ _LEGEND = """
 | --- | --- |
 | **ok** | Every assumption the patch makes about middleware still holds. |
 | **BROKEN** | middleware changed underneath the patch. `apply.sh` **refuses to apply that module** on this version and leaves TrueNAS stock, so backups keep working — without the module's feature. |
-| **native** | TrueNAS does this itself now. The module retires; it is not a failure. |
+| **native** | TrueNAS does this itself now; the module would retire, which is not a failure. Reserved: no ref is reported native until a reviewed contract recognises a real native implementation. |
+| **unknown** | The source at that ref could not be fully read or resolved (network, rate limit, missing ref), or its structure is not one the patch recognises. Nothing is claimed either way: `apply.sh` refuses the module, and the generator refuses to publish a matrix containing it. |
 
 "ok" means *the patch's assumptions hold*, checked automatically against iX's
 source. It does not mean a human ran a backup on it — that is the
 **Hardware-verified** column, which is filled in by hand and only by doing it.
 
 **`master` is not the next release.** iX branches each major off to its own
-`release/` line and master rolls straight on to the one after — so master is
-`27-dev` while 26 is still in beta. A **BROKEN** master means iX has changed
+`release/` line and master rolls straight on to the one after — so it is labelled
+with the major after the newest one in the table (for example `28-dev` once 27 has
+its own branch). A **BROKEN** master means iX has changed
 something that will reach users *a major release from now*, not in the version you
 are about to install. Read the numbered rows for that.
 
@@ -1077,7 +1188,7 @@ def dev_label(rows: list[dict]) -> str:
         v[0][0] for v in (_version_of(r["ref"]) for r in rows if r["ref"] != "master")
         if v
     ]
-    return f"{max(majors) + 1}-dev" if majors else "unreleased"
+    return f"{max(majors) + 1}-dev" if majors else "development"
 
 
 def render_markdown(rows: list[dict]) -> str:
@@ -1250,17 +1361,22 @@ def render_matrix(rows: list[dict]) -> str:
 def render(label: str, result: dict) -> str:
     lines = [f"TrueNAS middleware @ {label}", ""]
     for module, r in sorted(result.items()):
-        if r["native"]:
+        verdict = _verdict(r)
+        if verdict == "native":
             lines.append(
                 f"  [NATIVE]  {module}: TrueNAS appears to support this natively "
                 f"now — the module should be retired, not fixed."
             )
-        elif r["ok"]:
+        elif verdict == "ok":
             lines.append(f"  [ok]      {module}: all assumptions hold")
         else:
-            lines.append(f"  [BROKEN]  {module}:")
+            tag = "[BROKEN] " if verdict == "BROKEN" else "[UNKNOWN]"
+            lines.append(f"  {tag} {module}:")
             for p in r["problems"]:
-                lines.append(f"              - {p['detail']}")
+                detail = p["detail"]
+                if p.get("state", "broken") != "broken":
+                    detail = f"could not inspect: {detail}"
+                lines.append(f"              - {detail}")
                 lines.append(f"                why it matters: {p['why']}")
     return "\n".join(lines)
 
@@ -1306,6 +1422,14 @@ def main(argv):
             print(f"\nBROKEN on shipped releases: {', '.join(shipped_broken)}",
                   file=sys.stderr)
             return 1
+        # Something could not be inspected: never a green run. Distinct from 1 so CI
+        # can say "unverified" rather than "a shipped release is broken".
+        uninspected = [r["ref"] for r in rows
+                       if any(m["unknown"] for m in r["modules"].values())]
+        if uninspected:
+            print(f"\nUNKNOWN (not fully inspected): {', '.join(uninspected)}",
+                  file=sys.stderr)
+            return 2
         return 0
 
     label = args.ref or args.tree
@@ -1317,8 +1441,11 @@ def main(argv):
     else:
         print(render(label, result))
 
-    # Exit 1 if any module is broken. "Native" is not broken -- it is good news.
-    return 1 if any(is_broken(r) for r in result.values()) else 0
+    # 1: a definite break. 2: something could not be inspected, so no claim either
+    # way. 0: every module fully inspected. "Native" is not broken -- it is good news.
+    if any(is_broken(r) for r in result.values()):
+        return 1
+    return 2 if any(r["unknown"] for r in result.values()) else 0
 
 
 if __name__ == "__main__":

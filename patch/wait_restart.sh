@@ -111,7 +111,10 @@ case $? in
     *) _log "cannot confirm patch state before restart — re-applying anyway" ;;
 esac
 
-TRUECLOUD_REAPPLY=1 /bin/bash "$PATCH_DIR/patch/apply.sh"
+TRUECLOUD_REAPPLY=1 /bin/bash "$PATCH_DIR/patch/apply.sh" || {
+    _log "ERROR: re-apply failed; refusing restart; manual recovery required (see apply.log)."
+    exit 1
+}
 
 if ! _patch_visible; then
     _log "WARNING: patch is STILL not on the live path after the re-apply pass;"

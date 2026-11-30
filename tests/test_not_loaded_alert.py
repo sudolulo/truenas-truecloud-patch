@@ -130,6 +130,33 @@ def _source(alert_source):
     return cls.__new__(cls)
 
 
+def test_health_follows_selected_typed_layout_not_old_class(alert_source, monkeypatch, tmp_path):
+    _write_status(tmp_path)
+    status_path = tmp_path / 'hook_status.json'
+    payload = json.loads(status_path.read_text())
+    payload['patches']['providers']['layout'] = 'typed'
+    status_path.write_text(json.dumps(payload))
+    _install_provider_modules(monkeypatch, restic_patched=True, b2_patched=True)
+    assert _source(alert_source)._check() is not None
+    base = _module('middlewared.plugins.cloud.rclone.base')
+    b2 = _module('middlewared.plugins.cloud.rclone.remote.b2')
+    base.BaseRcloneRemote = sys.modules['middlewared.rclone.base'].BaseRcloneRemote
+    class TypedB2(base.BaseRcloneRemote):
+        def get_restic_config(self, attributes, credentials):
+            return '', {}
+    TypedB2.get_restic_config._truecloud_patched = True
+    TypedB2.restic = True
+    b2.B2RcloneRemote = TypedB2
+    # Copied alert must load the shared inventory by file, not sys.path.
+    from pathlib import Path
+    (tmp_path / 'patch').mkdir()
+    (tmp_path / 'patch/upstream_contract.py').write_text(
+        (Path(__file__).resolve().parents[1] / 'patch/upstream_contract.py').read_text())
+    assert _source(alert_source)._check() is None
+    del TypedB2.get_restic_config._truecloud_patched
+    assert _source(alert_source)._check() is not None
+
+
 def test_no_alert_when_patch_is_loaded(alert_source, monkeypatch, tmp_path):
     _write_status(tmp_path)
     _install_provider_modules(monkeypatch, restic_patched=True, b2_patched=True)

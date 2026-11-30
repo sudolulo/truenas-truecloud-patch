@@ -63,23 +63,26 @@ If something is wrong, the reason is in `apply.log` — start at
 | 25.04.2.6 | ok | ok | — |
 | 25.10.8 | ok | ok | — |
 | 24.10.2.5 _(unreleased)_ | ok | ok | — |
+| 25.10.9 _(unreleased)_ | ok | ok | — |
 | 26.0.0-RC.1 _(unreleased)_ | ok | ok | — |
-| 27.0.0-RC.1 _(unreleased)_ | ok | ok | — |
-| master _(28-dev)_ | **BROKEN** | **BROKEN** | — |
+| 27.0.0 _(unreleased)_ | ok | ok | — |
+| master _(28-dev)_ | ok | ok | — |
 
 | verdict | meaning |
 | --- | --- |
 | **ok** | Every assumption the patch makes about middleware still holds. |
 | **BROKEN** | middleware changed underneath the patch. `apply.sh` **refuses to apply that module** on this version and leaves TrueNAS stock, so backups keep working — without the module's feature. |
-| **native** | TrueNAS does this itself now. The module retires; it is not a failure. |
+| **native** | TrueNAS does this itself now; the module would retire, which is not a failure. Reserved: no ref is reported native until a reviewed contract recognises a real native implementation. |
+| **unknown** | The source at that ref could not be fully read or resolved (network, rate limit, missing ref), or its structure is not one the patch recognises. Nothing is claimed either way: `apply.sh` refuses the module, and the generator refuses to publish a matrix containing it. |
 
 "ok" means *the patch's assumptions hold*, checked automatically against iX's
 source. It does not mean a human ran a backup on it — that is the
 **Hardware-verified** column, which is filled in by hand and only by doing it.
 
 **`master` is not the next release.** iX branches each major off to its own
-`release/` line and master rolls straight on to the one after — so master is
-`27-dev` while 26 is still in beta. A **BROKEN** master means iX has changed
+`release/` line and master rolls straight on to the one after — so it is labelled
+with the major after the newest one in the table (for example `28-dev` once 27 has
+its own branch). A **BROKEN** master means iX has changed
 something that will reach users *a major release from now*, not in the version you
 are about to install. Read the numbered rows for that.
 
@@ -99,8 +102,9 @@ run — which tasks, on which hardware, and the md5 of the file that came back �
 **TrueNAS 26 is supported** as of v0.7.0, and was verified on a real
 **26.0.0-BETA.1** install: a 274-snapshot recursive backup of a 292-dataset pool, and a
 byte-identical restore of a four-level-deep child dataset. The *Hardware-verified*
-column tracks the newest beta iX has tagged (currently BETA.3), so it does not carry
-that mark — a build nobody has actually run a backup on does not get credit for one.
+column tracks the newest 26 ref iX has published (currently `release/26.0.0-RC.1`), so
+it does not carry that mark — a build nobody has actually run a backup on does not get
+credit for one.
 
 26 rewrites `cloud_backup` from async to synchronous and deletes the private ZFS
 methods this module used to call, so getting there took real work: the patch now
@@ -109,6 +113,15 @@ snapshot lists **from ZFS rather than middleware** (whose queries hide TrueNAS's
 datasets — 84 of 270 on a real pool, including live app data), and owns the snapshot
 sweep even when it stages nothing (26 decides `recursive` by a rule this patch does not
 share, and would otherwise orphan one snapshot per zvol on every run).
+
+**27 and the current development line (`master`, 28-dev)** pass the static checks
+but have **not** been run on hardware. master moved `cloud_backup` to typed models
+(`restic_backup(context, job, entry, ...)`, `_validate(self, verrors, name, entry)`,
+pydantic credentials), so `apply.sh` now picks every wrapper from the contract it
+verified in the installed source — dict-async (24.10–25.10), dict-sync (26–27) or
+typed-sync (master) — and refuses a module whose contract it cannot identify. The
+evidence, with the exact upstream commits checked, is in
+[docs/upstream-evidence.md](docs/upstream-evidence.md).
 
 **And if a future TrueNAS breaks it, you get a missing feature, not a broken backup.**
 `apply.sh` re-checks the patch's assumptions at every boot and **refuses to apply a

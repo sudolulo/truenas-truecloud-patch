@@ -59,6 +59,7 @@ import datetime
 import os
 import stat
 import subprocess
+import tempfile
 import time
 
 __all__ = [
@@ -417,6 +418,42 @@ def sidecar_for(staging_root: str) -> str:
     return staging_root + ".snapshot"
 
 
+def _private_staging_base(staging_root):
+    """Establish a private shared parent, refusing symlink substitutions.
+
+    Only remove permissions from existing directories; never loosen a protected
+    staging base. Its owner must be this process's effective UID: chmod alone
+    cannot exclude a foreign owner. Check every ancestor before mkdir/chmod,
+    not just the leaf.
+    """
+    base = os.path.abspath(os.path.dirname(staging_root))
+    path = os.path.sep
+    for component in base.split(os.path.sep):
+        if not component:
+            continue
+        path = os.path.join(path, component)
+        try:
+            mode = os.lstat(path).st_mode
+        except FileNotFoundError:
+            os.mkdir(path, 0o700)
+            mode = os.lstat(path).st_mode
+        if stat.S_ISLNK(mode):
+            raise StagingError(f"unsafe staging symlink ancestor: {path}")
+        if not stat.S_ISDIR(mode):
+            raise StagingError(f"staging ancestor is not a directory: {path}")
+    info = os.lstat(base)
+    if info.st_uid != os.geteuid():
+        raise StagingError(
+            f"unsafe staging base owner: {base} has UID {info.st_uid}, "
+            f"expected {os.geteuid()}"
+        )
+    mode = stat.S_IMODE(info.st_mode)
+    if mode & 0o077:
+        os.chmod(base, mode & ~0o077, follow_symlinks=False)
+    if os.path.islink(staging_root):
+        raise StagingError(f"unsafe staging symlink: {staging_root}")
+
+
 def _write_sidecar(staging_root: str, snapshots, logger=None) -> None:
     """Record every snapshot tree this task still owns. One per line.
 
@@ -434,22 +471,26 @@ def _write_sidecar(staging_root: str, snapshots, logger=None) -> None:
     """
     if isinstance(snapshots, str):
         snapshots = [snapshots]
+    _private_staging_base(staging_root)
+    temporary = None
     try:
-        os.makedirs(os.path.dirname(staging_root), exist_ok=True)
-        with open(sidecar_for(staging_root), "w", encoding="utf-8") as fh:
-            fh.write("\n".join(dict.fromkeys(snapshots)))   # de-duped, order kept
-    except OSError as e:
-        # This used to be suppressed silently, and it is the LAST thing that should be.
-        # The sidecar is the only record that these snapshots exist; if the write fails
-        # (a full /run, say) cleanup_task finds nothing to sweep, and only the by-name
-        # collector -- an hour later -- has any chance of finding them. Failing to
-        # write it is not fatal, but it must never be invisible.
+        fd, temporary = tempfile.mkstemp(
+            prefix=".snapshot-", dir=os.path.dirname(staging_root),
+        )
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(dict.fromkeys(snapshots)))
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(temporary, sidecar_for(staging_root))
+    except OSError:
         if logger:
-            logger.error(
-                "truecloud-patch: COULD NOT RECORD the snapshot(s) %s (%r). If this "
-                "run does not clean them up itself, only the by-name collector will "
-                "ever find them.", ", ".join(snapshots), e,
-            )
+            logger.exception("truecloud-patch: COULD NOT RECORD snapshot custody: %s",
+                             ", ".join(snapshots))
+        raise
+    finally:
+        if temporary is not None:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(temporary)
 
 
 def _read_sidecar(staging_root: str, logger=None):
@@ -772,7 +813,8 @@ def apply_plan(mounts, runner=None, isdir=os.path.isdir):
     staging_root = mounts[0][1]
     done = []
     try:
-        os.makedirs(staging_root, exist_ok=True)
+        _private_staging_base(staging_root)
+        os.makedirs(staging_root, mode=0o700, exist_ok=True)
         for src, target in mounts:
             if not isdir(target):
                 # Child mountpoint dirs come from the parent snapshot, which is
@@ -1079,7 +1121,9 @@ def delete_snapshot_tree(middleware, snapshot, logger=None, attempts=4,
             live = set(snaps.names(dataset))
         except Exception:  # noqa: BLE001 - cannot check; keep owning them
             return list(tried)
-        return [n for n in tried if n in live]
+        # Re-evaluate the ORIGINAL recursive tree, including descendants that
+        # an earlier failed listing prevented us from attempting at all.
+        return snapshot_tree_names(snapshot, live)
 
     remaining = list(names)
     last_error = {}
@@ -1186,17 +1230,40 @@ def gc_stale_snapshots(middleware, task_name, current_snapshot, logger=None,
             len(stale), task_name,
         )
 
-    remaining = []
     for name in stale:
         try:
             snaps.delete(name)
         except Exception as e:  # noqa: BLE001 - busy, or gone; either way, next run
-            remaining.append(name)
             if logger:
                 logger.debug(
                     "truecloud-patch: could not collect %s: %r", name, e
                 )
-    return remaining
+    try:
+        live = set(snaps.names(dataset))
+    except Exception:  # noqa: BLE001 - no confirmation means retained custody
+        return list(stale)
+    return [name for name in stale if name in live]
+
+
+def _abort_current_snapshot(middleware, snapshot, reason, logger, list_snapshots):
+    """A snapshot already exists: account for it even when custody cannot be saved."""
+    try:
+        survivors = delete_snapshot_tree(
+            middleware, snapshot, logger=logger, list_snapshots=list_snapshots,
+        )
+    except Exception:  # noqa: BLE001 - explicitly report unconfirmed tree
+        survivors = [snapshot]
+    detail = ", ".join(survivors) if survivors else "none (confirmed removed)"
+    message = (
+        f"truecloud-patch: backup aborted: {reason}. Current recursive tree: {snapshot}; "
+        f"surviving/unconfirmed snapshots: {detail}. Prior custody records preserved; "
+        "current custody could not be guaranteed. Manual recovery: inspect with "
+        f"zfs list -t snapshot -r {snapshot.partition('@')[0]}; after unmounting, "
+        f"remove the exact tree with zfs destroy -r '{snapshot}'."
+    )
+    if logger:
+        logger.error(message)
+    raise StagingError(message)
 
 
 def own_snapshot(middleware, task_name, snapshot, logger=None, list_snapshots=None):
@@ -1239,7 +1306,12 @@ def own_snapshot(middleware, task_name, snapshot, logger=None, list_snapshots=No
     staging_root = staging_root_for(task_name)
 
     # A previous run may have crashed mid-flight; never build on top of that.
-    teardown(staging_root)
+    errors = teardown(staging_root)
+    if errors:
+        _abort_current_snapshot(
+            middleware, snapshot, "staging teardown failed: " + "; ".join(errors),
+            logger, list_snapshots,
+        )
 
     # ...and if it left snapshot trees behind, they are still on disk and nothing else
     # will ever reclaim them. Sweep them before recording our own, or a single crashed
@@ -1286,7 +1358,11 @@ def own_snapshot(middleware, task_name, snapshot, logger=None, list_snapshots=No
     # sidecar is the only thing that survives it -- an in-process dict would take
     # the sole record of a 160-snapshot tree with it. Writing it after apply_plan
     # would leave exactly the crash window the sidecar exists to close.
-    _write_sidecar(staging_root, [*pending, snapshot], logger=logger)
+    try:
+        _write_sidecar(staging_root, [*pending, snapshot], logger=logger)
+    except Exception as error:
+        _abort_current_snapshot(middleware, snapshot, f"custody publication failed: {error}",
+                                logger, list_snapshots)
     return staging_root
 
 
@@ -1373,9 +1449,8 @@ def cleanup_task(middleware, task_name, logger=None, list_snapshots=None):
         return  # never staged; nothing to do
 
     errors = teardown(staging_root)
-    if errors and logger:
-        for err in errors:
-            logger.warning("truecloud-patch: staging teardown: %s", err)
+    if errors:
+        raise StagingError("staging teardown failed; custody retained: " + "; ".join(errors))
 
     if not pinned:
         _remove_sidecar(staging_root)

@@ -237,8 +237,16 @@ jobs:
 
       # A broken SHIPPED release is an outage: users are on it right now. Fails LAST, so
       # the report is filed before the job goes red.
+      # Exit 2 means a ref could not be fully inspected (network, rate limit, missing
+      # ref): not a break, but never a green run either.
       - name: fail if a shipped release is broken
         if: ${{ steps.check.outputs.shipped_broken != '0' }}
+        env:
+          RC: ${{ steps.check.outputs.shipped_broken }}
         run: |
-          echo "::error::The patch is broken on a SHIPPED TrueNAS release."
+          if [ "$RC" = 2 ]; then
+            echo "::error::compat.py could not fully inspect every TrueNAS ref; the result is unverified."
+          else
+            echo "::error::The patch is broken on a SHIPPED TrueNAS release."
+          fi
           exit 1

@@ -68,10 +68,10 @@ VM.
 
 * **24.10 and 25.04** are `ok` in the matrix — the assumptions hold, checked against
   iX's source — but nobody has run a backup on them. The matrix says so.
-* **master** is BROKEN, and correctly reports so: iX renamed the leading parameters of
-  `get_restic_config` and `restic_backup`. It is not a shipped release; the daily
-  compatibility bot files it, and `apply.sh` would refuse to apply the modules on a box
-  running it.
+* **27 and master (28-dev)** are `ok` in the matrix since the typed-contract adapter
+  (2026-11-30, upstream commits in
+  [the evidence](upstream-evidence.md)), but nobody
+  has run a backup on either. master is not a shipped release and can change daily.
 * A **reboot** of the production box has not been done on v0.7.0. `apply.sh` was
   re-executed by hand against the live middleware, which exercises the same code path,
   but the PREINIT ordering itself has only been proven on earlier versions.
