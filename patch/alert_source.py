@@ -169,14 +169,36 @@ class TrueCloudPatchNotLoadedAlertSource(ThreadedAlertSource):
         if not getattr(get_restic_config, "_truecloud_patched", False):
             return False
 
+        providers = (self._hook_status() or {}).get('patches', {}).get('providers', {})
+        layout_id = providers.get('layout')
         try:
-            from middlewared.rclone.base import BaseRcloneRemote
-            from middlewared.rclone.remote.b2 import B2RcloneRemote
+            if layout_id is None:
+                # Status from pre-layout releases refers only to the legacy path.
+                from middlewared.rclone.base import BaseRcloneRemote
+                from middlewared.rclone.remote.b2 import B2RcloneRemote
+            else:
+                # Copied into middlewared: no sys.path mutation or import fallback.
+                import sys
+                name = '_tc_upstream_contract'
+                spec = importlib.util.spec_from_file_location(
+                    name, os.path.join(PATCH_DIR, 'patch', 'upstream_contract.py'))
+                contract = importlib.util.module_from_spec(spec)
+                sys.modules[name] = contract
+                try:
+                    spec.loader.exec_module(contract)
+                finally:
+                    sys.modules.pop(name, None)
+                layout = next(item for item in contract.PROVIDER_LAYOUTS if item.id == layout_id)
+                BaseRcloneRemote = importlib.import_module(layout.base_module).BaseRcloneRemote
+                B2RcloneRemote = importlib.import_module(layout.b2_module).B2RcloneRemote
         except Exception:
             return False
-        base = getattr(BaseRcloneRemote, "get_restic_config", None)
-        b2 = getattr(B2RcloneRemote, "get_restic_config", None)
-        return b2 is not None and b2 is not base
+        base = getattr(BaseRcloneRemote, 'get_restic_config', None)
+        b2 = B2RcloneRemote.__dict__.get('get_restic_config')
+        if isinstance(b2, staticmethod):
+            b2 = b2.__func__
+        return (b2 is not None and b2 is not base and
+                (layout_id is None or getattr(b2, '_truecloud_patched', False)))
 
 
 class TrueCloudPatchUpdateAlertSource(ThreadedAlertSource):

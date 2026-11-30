@@ -163,10 +163,23 @@ for s in json.load(sys.stdin):
         break
 " 2>/dev/null || true)
 
+# Pass paths as argv, not Python source or JSON fragments: quotes/backslashes
+# must survive as literal characters in middleware's stored SCRIPT path.
+_hook_payload=$(python3 - "$PATCH_DIR/patch/apply.sh" "$_HOOK_COMMENT" "$EXISTING_ID" <<'PY'
+import json
+import sys
+
+payload = {"enabled": True, "script": sys.argv[1], "timeout": 120}
+if not sys.argv[3]:
+    payload.update(type="SCRIPT", when="PREINIT", comment=sys.argv[2])
+print(json.dumps(payload))
+PY
+)
+
 if [ -n "$EXISTING_ID" ]; then
     echo "Already registered (id=$EXISTING_ID). Updating path, timeout, and enabling ..."
     if ! _midclt_out=$(midclt call initshutdownscript.update "$EXISTING_ID" \
-            "{\"enabled\": true, \"script\": \"$PATCH_DIR/patch/apply.sh\", \"timeout\": 120}" 2>&1); then
+            "$_hook_payload" 2>&1); then
         echo "ERROR: Failed to update PREINIT hook (id=$EXISTING_ID)." >&2
         [ -n "$_midclt_out" ] && echo "  midclt: $_midclt_out" >&2
         echo "  To remove the stale entry and retry:" >&2
@@ -175,7 +188,7 @@ if [ -n "$EXISTING_ID" ]; then
     fi
 else
     if ! _midclt_out=$(midclt call initshutdownscript.create \
-            "{\"type\":\"SCRIPT\",\"script\":\"$PATCH_DIR/patch/apply.sh\",\"when\":\"PREINIT\",\"enabled\":true,\"timeout\":120,\"comment\":\"$_HOOK_COMMENT\"}" \
+            "$_hook_payload" \
             2>&1); then
         echo "ERROR: Failed to register PREINIT hook." >&2
         [ -n "$_midclt_out" ] && echo "  midclt: $_midclt_out" >&2
@@ -269,7 +282,8 @@ echo ""
 echo "Applying patches ..."
 _log_start=0
 [ -f "$PATCH_DIR/apply.log" ] && _log_start=$(wc -c < "$PATCH_DIR/apply.log")
-bash "$PATCH_DIR/patch/apply.sh"
+_apply_rc=0
+bash "$PATCH_DIR/patch/apply.sh" || _apply_rc=$?
 echo ""
 echo "Patch log (this run):"
 tail -c "+$((_log_start + 1))" "$PATCH_DIR/apply.log" 2>/dev/null || true
@@ -277,6 +291,12 @@ echo ""
 if tail -c "+$((_log_start + 1))" "$PATCH_DIR/apply.log" 2>/dev/null | grep -qE "WARNING:|ERROR:"; then
     echo "WARNING: apply.sh reported one or more issues — see log above for details."
     echo ""
+fi
+
+if [ "$_apply_rc" -ne 0 ]; then
+    echo "ERROR: apply.sh failed (status $_apply_rc); refusing middlewared restart; manual recovery required." >&2
+    echo "Inspect the patch log and repair the failed rollback before restarting middlewared." >&2
+    exit "$_apply_rc"
 fi
 
 # ── Restart middlewared ───────────────────────────────────────────────────────

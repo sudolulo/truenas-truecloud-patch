@@ -4,6 +4,8 @@
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+# Immutable upstream evidence is hash-checked by tests, not project-owned source.
+extend-exclude = ["tests/fixtures/upstream"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "B", "UP", "SIM"]

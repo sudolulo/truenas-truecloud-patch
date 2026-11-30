@@ -148,7 +148,7 @@ echo "Using Python: $PYTHON"
 # the global kill switch fires only once BOTH are native.
 
 _tc_info=$("$PYTHON" -c "
-import inspect, os, sys
+import os
 
 result = {'native_b2': 'no', 'native_nested': 'no', 'site_pkg': '', 'mw_dir': ''}
 
@@ -164,24 +164,17 @@ except ImportError:
     except Exception:
         pass
 
-# providers: does B2RcloneRemote already carry a real get_restic_config()?
-try:
-    import middlewared.rclone.remote.b2 as _b2_mod
-    from middlewared.rclone.remote.b2 import B2RcloneRemote
-    if 'get_restic_config' in B2RcloneRemote.__dict__:
-        src = open(inspect.getfile(_b2_mod), encoding='utf-8', errors='replace').read()
-        if 'TRUECLOUD_PATCH' not in src:
-            try:
-                method_src = inspect.getsource(B2RcloneRemote.get_restic_config)
-            except (OSError, TypeError):
-                method_src = ''
-            if 'NotImplementedError' not in method_src:
-                result['native_b2'] = 'yes'
-except Exception:
-    pass
+# No supported native B2 implementation exists in the audited pinned sources.
+# An override (even returning a string/dict pair) proves neither credential flow
+# nor usable repository construction, and cannot justify permanent retirement.
+# As in compat.check(), leave native_b2=no until an actual upstream implementation
+# supplies a reviewed positive contract. Do not import/execute provider code to
+# guess capability. The independent compatibility preflight below still selects
+# the layout/profile and refuses unsafe injection; no-native does not mean safe.
 
 # nested: stock gates nested datasets with a validation in plugins/cloud/crud.py.
-# If that guard is gone, iX removed it, which means they implemented the traversal.
+# A missing guard is uncertainty, not evidence of native traversal. No known
+# positive native nested contract is recognized yet; compatibility decides injection.
 #
 # Only look at the STOCK part of the file. Our own CRUD_BLOCK quotes the guard
 # message (it filters on it), so scanning the whole file would find the string in
@@ -209,7 +202,7 @@ try:
     # is robust to any wrapping or concatenation style iX may use.
     _drop = str.maketrans('', '', ' \\t\\n\\r' + chr(34) + chr(39))
     if 'nofurthernesting' not in stock_src.translate(_drop):
-        result['native_nested'] = 'yes'
+        result['native_nested'] = 'unknown'  # absence is not proof of traversal
 except Exception:
     pass
 
@@ -255,10 +248,9 @@ fi
 # middlewared ACTUALLY INSTALLED HERE. A module whose assumptions no longer hold is
 # not applied. Stock TrueNAS without a feature beats TrueNAS with a broken one.
 #
-# Fail direction, deliberately asymmetric:
-#   * a definite "assumption violated"  -> disable that module. Strong evidence.
-#   * the checker cannot run at all     -> change nothing. That is a tooling glitch,
-#     not evidence, and turning it into a disabled module would break working boxes.
+# Fail closed per feature: only a positively verified contract permits injection.
+# Unknown/malformed results or checker failure remove stale blocks for this run;
+# they never create a persistent retirement marker.
 _TC_COMPAT_JSON="$PATCH_DIR/incompatible.json"
 rm -f "$_TC_COMPAT_JSON"
 
@@ -284,10 +276,10 @@ sys.path.append(os.path.join(patch_dir, 'tools'))
 try:
     import compat
     result = compat.check_tree(mw_dir)
-except Exception:
-    print('unknown')
-    print('unknown')
-    raise SystemExit(0)
+except Exception as exc:
+    result = {m: {'ok': False, 'unknown': True,
+                  'problems': [f'Compatibility checker failed: {type(exc).__name__}: {exc}']}
+              for m in ('providers', 'nested')}
 
 def verdict(r):
     # Deliberately NOT exempting 'native' here, unlike the CI matrix.
@@ -302,9 +294,19 @@ def verdict(r):
     # is unnecessary and a broken one is dangerous -- so the apply path only has to
     # ask whether the assumptions hold. Whether the feature went native is decided
     # separately, by the probes above, and only affects the wording of the notice.
-    return 'ok' if r['ok'] else 'broken'
+    if not isinstance(r, dict) or type(r.get('ok')) is not bool:
+        return 'unknown'
+    # Same precedence as compat._verdict: a definite break outranks an unknown.
+    if r['ok'] is False:
+        return 'broken'
+    if r.get('unknown') is not False or not isinstance(r.get('problems'), list) or r['problems']:
+        return 'unknown'
+    return 'ok'
 
-broken = {m: r for m, r in result.items() if verdict(r) == 'broken'}
+if not isinstance(result, dict):
+    result = {}
+result = {m: result.get(m) for m in ('providers', 'nested')}
+broken = {m: r for m, r in result.items() if verdict(r) != 'ok'}
 if broken:
     # The alert source reads this. Written before we print, so a box that is
     # incompatible always has the evidence on disk even if apply.sh dies later.
@@ -337,8 +339,8 @@ fi
 # still NEEDED and no longer fits -- otherwise a version that took a feature native
 # AND reshaped the module would be announced as "NOT COMPATIBLE", which is alarming
 # and false.
-if [ "$_tc_compat_providers" = "broken" ] && [ "$_providers_needed" = "1" ]; then
-    echo "WARNING: truecloud-patch is NOT COMPATIBLE with this TrueNAS version."
+if [ "$_tc_compat_providers" != "ok" ] && [ "$_providers_needed" = "1" ]; then
+    echo "WARNING: truecloud-patch providers are incompatible or unverified ($_tc_compat_providers)."
     echo "WARNING:   The B2/S3 providers module will NOT be applied. TrueCloud is"
     echo "WARNING:   left stock, so B2/S3 tasks will not run until this is fixed."
     echo "WARNING:   Details: $_TC_COMPAT_JSON"
@@ -346,14 +348,27 @@ if [ "$_tc_compat_providers" = "broken" ] && [ "$_providers_needed" = "1" ]; the
     _tc_incompatible=1
 fi
 
-if [ "$_tc_compat_nested" = "broken" ] && [ "$_nested_needed" = "1" ]; then
-    echo "WARNING: truecloud-patch's nested-snapshot module is NOT COMPATIBLE with"
+if [ "$_tc_compat_nested" != "ok" ] && [ "$_nested_needed" = "1" ]; then
+    echo "WARNING: truecloud-patch's nested-snapshot module is incompatible or unverified ($_tc_compat_nested) on"
     echo "WARNING:   this TrueNAS version and will NOT be applied. Backups still"
     echo "WARNING:   run; datasets nested under the target are not included."
     echo "WARNING:   Details: $_TC_COMPAT_JSON"
     _nested_needed=0
     _tc_incompatible=1
 fi
+
+# Shared by native retirement and provider skips/rollback. Do not persist the
+# kill switch or reload middleware until the previous UI affordance is removed.
+_tc_restore_provider_ui() {
+    while IFS= read -r -d '' _ui_backup; do
+        if ! _ensure_writable "$(dirname "$_ui_backup")" "ui" ||
+           ! mv -f -- "$_ui_backup" "${_ui_backup%.pre-truecloud-patch}"; then
+            echo "ERROR: Provider UI rollback failed; manual recovery required: $_ui_backup"
+            return 3
+        fi
+    done < <(find /usr/share/truenas/webui /usr/share/truenas-ui /var/www/truenas \
+                  -name '*.js.pre-truecloud-patch' -print0 2>/dev/null)
+}
 
 _tc_unmount_overlays() {
     for _tag in mw ui; do
@@ -365,6 +380,33 @@ _tc_unmount_overlays() {
         fi
     done
 }
+
+# Remove stale features before ANY early exit, including repeated apply after an
+# uncertain preflight. Failure is not stock restoration and must stop this run.
+if [ -n "$_MW_DIR" ] && { [ "$_providers_needed" = "0" ] || [ "$_nested_needed" = "0" ]; }; then
+    if ! _ensure_writable "$SITE_PKG" "mw"; then
+        echo "ERROR: Cannot remove stale patches; manual recovery required."
+        exit 1
+    fi
+    if ! "$PYTHON" - "$PATCH_DIR/patch" "$_MW_DIR" "$_providers_needed" "$_nested_needed" <<'PYEOF'
+import sys
+sys.path.append(sys.argv[1])
+from mw_patch import revert_nested, revert_providers
+errors = []
+for needed, revert in ((sys.argv[3], revert_providers), (sys.argv[4], revert_nested)):
+    if needed == '0':
+        try:
+            revert(sys.argv[2])
+        except Exception as exc:
+            errors.append(str(exc))
+if errors:
+    print('ERROR: Rollback incomplete; manual recovery required: ' + '; '.join(errors))
+    sys.exit(1)
+PYEOF
+    then
+        exit 1
+    fi
+fi
 
 # INCOMPATIBLE is not the same as RETIRED, and must never take the same exit.
 #
@@ -381,17 +423,16 @@ _tc_unmount_overlays() {
 # fix ships, update.sh checks it out, the next boot re-runs the preflight, the
 # assumptions hold, and the patch comes back by itself.
 if [ "$_tc_incompatible" = "1" ] && [ "$_providers_needed" = "0" ] && [ "$_nested_needed" = "0" ]; then
-    echo "NOTICE: Nothing can be applied on this TrueNAS version — see the WARNINGs above."
+    echo "NOTICE: No new features can be applied — continuing to load the safe rollback state."
     echo "NOTICE: The kill switch is deliberately NOT set: this is an incompatibility,"
     echo "NOTICE: not a retirement. Install a release that supports this TrueNAS"
     echo "NOTICE:   bash $PATCH_DIR/update.sh"
     echo "NOTICE: and the patch will re-apply itself on the next boot."
-    _tc_unmount_overlays
-    echo "=== done ==="
-    exit 0
+    # Keep the restored files visible and reach restart scheduling: an already
+    # running middlewared may still hold wrappers removed from disk above.
 fi
 
-if [ "$_providers_needed" = "0" ] && [ "$_nested_needed" = "0" ]; then
+if [ "$_tc_incompatible" = "0" ] && [ "$_providers_needed" = "0" ] && [ "$_nested_needed" = "0" ]; then
     echo "NOTICE: Nothing left for truecloud-patch to do:"
     [ "$_tc_native_b2" = "yes" ] && echo "NOTICE:   - TrueNAS now provides native B2 restic support."
     if [ "$_tc_native_nested" = "yes" ]; then
@@ -399,16 +440,31 @@ if [ "$_providers_needed" = "0" ] && [ "$_nested_needed" = "0" ]; then
     elif [ "$_NESTED_ENABLED" = "0" ]; then
         echo "NOTICE:   - Nested-dataset snapshots are not enabled (opt-in)."
     fi
+    _tc_restore_provider_ui || exit 3
     echo "NOTICE: Setting kill switch; patching will be skipped on all future boots."
     echo "NOTICE: Run the following to fully remove the patch:"
     echo "NOTICE:   bash $PATCH_DIR/uninstall.sh"
     touch "$PATCH_DIR/disabled"
     _tc_unmount_overlays
+    # Removed wrappers may still be loaded, including on a manual repeated apply.
+    # Defer rather than restarting the middlewared job runner synchronously.
+    if [ "${TRUECLOUD_REAPPLY:-0}" = "1" ]; then
+        echo "Re-apply pass from wait_restart.sh — that unit owns the restart."
+    else
+        systemctl reset-failed truecloud-mw-restart.service 2>/dev/null
+        if systemd-run --no-block --collect --unit=truecloud-mw-restart \
+               /bin/bash "$PATCH_DIR/patch/wait_restart.sh"; then
+            echo "OK: Scheduled deferred middlewared restart after retirement."
+        else
+            echo "WARNING: Could not schedule restart; stale wrappers may remain loaded."
+            echo "  Restart manually after the system settles: systemctl restart middlewared"
+        fi
+    fi
     echo "=== done ==="
     exit 0
 fi
 
-if [ "$_providers_needed" = "0" ]; then
+if [ "$_providers_needed" = "0" ] && [ "$_tc_native_b2" = "yes" ]; then
     echo "NOTICE: TrueNAS now provides native B2 restic support — the providers module"
     echo "NOTICE: is superseded and will be skipped. The nested-snapshot module is still"
     echo "NOTICE: active, so the patch stays installed."
@@ -425,12 +481,15 @@ echo "--- backend patch ---"
 _backend_ok=0
 
 if [ -z "$SITE_PKG" ]; then
-    echo "WARNING: Cannot determine site-packages directory; skipping backend patch."
+    echo "ERROR: Cannot determine site-packages directory; refusing activation; manual recovery required."
     echo "  Run: $PYTHON -c \"import site; print(site.getsitepackages())\""
-elif ! _ensure_writable "$SITE_PKG" "mw"; then
-    echo "WARNING: Cannot make site-packages writable; skipping backend patch."
+    exit 1
 elif [ -z "$_MW_DIR" ]; then
-    echo "WARNING: Cannot determine middlewared directory; skipping backend patch."
+    echo "ERROR: Cannot determine middlewared directory; refusing activation; manual recovery required."
+    exit 1
+elif ! _ensure_writable "$SITE_PKG" "mw"; then
+    echo "ERROR: Cannot make site-packages writable; refusing activation; manual recovery required."
+    exit 1
 else
     _B2_PY="$_MW_DIR/rclone/remote/b2.py"
     _RESTIC_PY="$_MW_DIR/plugins/cloud_backup/restic.py"
@@ -447,7 +506,7 @@ else
                       "$_CLOUD_DIR" "$_SYNC_PY" "$_NESTED_SRC" \
                       "$_providers_needed" "$_nested_needed" "$_NESTED_ENABLED" \
                       "$_tc_native_nested" << 'PYEOF'
-import json, os, shutil, sys, time
+import json, os, sys, time
 
 b2_path, restic_path, status_path = sys.argv[1], sys.argv[2], sys.argv[3]
 cloud_dir, sync_path, nested_src = sys.argv[4], sys.argv[5], sys.argv[6]
@@ -467,7 +526,19 @@ def _tc_get_restic_config(task):
         p = task["credentials"]["attributes"]
     return "", {"B2_ACCOUNT_ID": p["account"], "B2_ACCOUNT_KEY": p["key"]}
 
+_tc_get_restic_config._truecloud_patched = True
 B2RcloneRemote.get_restic_config = staticmethod(_tc_get_restic_config)
+B2RcloneRemote.restic = True
+"""
+
+B2_TYPED = """
+# TRUECLOUD_PATCH — added by truenas-truecloud-patch/patch/apply.sh
+def _tc_get_restic_config(self, attributes, credentials) -> tuple[str, dict[str, str]]:
+    return "", {"B2_ACCOUNT_ID": credentials.account.get_secret_value(),
+                "B2_ACCOUNT_KEY": credentials.key.get_secret_value()}
+
+_tc_get_restic_config._truecloud_patched = True
+B2RcloneRemote.get_restic_config = _tc_get_restic_config
 B2RcloneRemote.restic = True
 """
 
@@ -513,6 +584,15 @@ else:
 
     get_restic_config._truecloud_patched = True
 """
+
+# Same repo-only transformation; only the upstream calling convention differs.
+RESTIC_TYPED = RESTIC_BLOCK.replace(
+    'def get_restic_config(cloud_backup):',
+    'def get_restic_config(entry, credentials):',
+).replace('_tc_orig_get_restic_config(cloud_backup)',
+          '_tc_orig_get_restic_config(entry, credentials)')
+assert 'def get_restic_config(entry, credentials):' in RESTIC_TYPED
+assert '_tc_orig_get_restic_config(entry, credentials)' in RESTIC_TYPED
 
 # ── nested-dataset snapshot support ───────────────────────────────────────────
 # Stock middleware refuses `snapshot=true` on a path containing child datasets,
@@ -631,14 +711,21 @@ if _tc_nested is not None:
             # original exception with its own, hiding why the backup actually failed.
             # An error handler must not be able to lose the error.
             try:
-                _tc_nested.delete_snapshot_tree(middleware, snapshot, logger=_logger)
+                _tc_survivors = _tc_nested.delete_snapshot_tree(
+                    middleware, snapshot, logger=_logger,
+                )
             except Exception as _tc_sweep_err:
+                _tc_survivors = [snapshot]
                 if _logger:
-                    _logger.error(
-                        "truecloud-patch: could not sweep %s after a staging failure "
-                        "(%r) -- it is orphaned and must be deleted by hand",
-                        snapshot, _tc_sweep_err,
-                    )
+                    _logger.error("truecloud-patch: sweep confirmation failed: %r", _tc_sweep_err)
+            if _tc_survivors and _logger:
+                _logger.error(
+                    "truecloud-patch: BACKUP FAILED; current recursive tree %s; "
+                    "surviving/unconfirmed snapshots: %s. Custody recording may have "
+                    "failed. Manual recovery: inspect zfs list -t snapshot -r %s, "
+                    "unmount users, then zfs destroy -r '%s' for this exact tree.",
+                    snapshot, ", ".join(_tc_survivors), snapshot.partition("@")[0], snapshot,
+                )
             raise
 
         return snapshot, staging_root
@@ -699,6 +786,23 @@ if _tc_nested is not None:
         _tc_orig_validate(self, app, verrors, name, data)
 """ + _CRUD_FILTER
 
+# TrueNAS master (28 development, verified nested_profile 'typed-sync'): service
+# parts validate a typed entry with `_validate(self, verrors, name, entry)` and
+# carry no `_config`; the service is identified by its `schema_prefix` class
+# attribute ('cloud_backup' on CloudBackupServicePart). The dict wrappers above
+# would raise TypeError on every cloud task validation there.
+CRUD_TYPED = _NESTED_IMPORT + """
+if _tc_nested is not None:
+    _tc_orig_validate = CloudTaskServiceMixin._validate
+
+    def _tc_validate(self, verrors, name, entry):
+        _tc_orig_validate(self, verrors, name, entry)
+""" + _CRUD_FILTER.replace(
+    'getattr(getattr(self, "_config", None), "namespace", "") != "cloud_backup"',
+    'getattr(self, "schema_prefix", "") != "cloud_backup"',
+)
+assert 'schema_prefix' in CRUD_TYPED
+
 # *args/**kwargs, not the stock signature spelled out.
 #
 # 24.10 and 25.04 have `restic_backup(middleware, job, cloud_backup, dry_run)`;
@@ -715,8 +819,12 @@ if _tc_nested is not None:
     _tc_orig_restic_backup = restic_backup
 
     async def restic_backup(middleware, job, cloud_backup, *args, **kwargs):
+        _tc_backup_failed = False
         try:
             return await _tc_orig_restic_backup(middleware, job, cloud_backup, *args, **kwargs)
+        except BaseException:
+            _tc_backup_failed = True
+            raise
         finally:
             try:
                 # logger= must be passed here too, exactly as the sync variant does.
@@ -730,8 +838,10 @@ if _tc_nested is not None:
                     f"cloud_backup-{cloud_backup.get('id', 'onetime')}",
                     logger=getattr(middleware, "logger", None),
                 )
-            except Exception as e:
+            except BaseException as e:
                 middleware.logger.warning("truecloud-patch: staging cleanup failed: %r", e)
+                if not _tc_backup_failed:
+                    raise
 
     restic_backup._truecloud_patched = True
 """
@@ -741,8 +851,12 @@ if _tc_nested is not None:
     _tc_orig_restic_backup = restic_backup
 
     def restic_backup(middleware, job, cloud_backup, *args, **kwargs):
+        _tc_backup_failed = False
         try:
             return _tc_orig_restic_backup(middleware, job, cloud_backup, *args, **kwargs)
+        except BaseException:
+            _tc_backup_failed = True
+            raise
         finally:
             try:
                 _tc_nested.cleanup_task(
@@ -750,8 +864,41 @@ if _tc_nested is not None:
                     f"cloud_backup-{cloud_backup.get('id', 'onetime')}",
                     logger=getattr(middleware, "logger", None),
                 )
-            except Exception as e:
+            except BaseException as e:
                 middleware.logger.warning("truecloud-patch: staging cleanup failed: %r", e)
+                if not _tc_backup_failed:
+                    raise
+
+    restic_backup._truecloud_patched = True
+"""
+
+# TrueNAS master: `restic_backup(context, job, entry, credentials, ...)` takes a
+# ServiceContext and a typed entry (attribute access, no .get). The staging name
+# must match upstream's own `f"cloud_backup-{entry.id}"` exactly.
+SYNC_TYPED = _NESTED_IMPORT + """
+if _tc_nested is not None:
+    _tc_orig_restic_backup = restic_backup
+
+    def restic_backup(context, job, entry, *args, **kwargs):
+        _tc_backup_failed = False
+        try:
+            return _tc_orig_restic_backup(context, job, entry, *args, **kwargs)
+        except BaseException:
+            _tc_backup_failed = True
+            raise
+        finally:
+            _tc_logger = getattr(context, "logger", None)
+            try:
+                _tc_nested.cleanup_task(
+                    context.middleware,
+                    f"cloud_backup-{getattr(entry, 'id', 'onetime')}",
+                    logger=_tc_logger,
+                )
+            except BaseException as e:
+                if _tc_logger is not None:
+                    _tc_logger.warning("truecloud-patch: staging cleanup failed: %r", e)
+                if not _tc_backup_failed:
+                    raise
 
     restic_backup._truecloud_patched = True
 """
@@ -767,7 +914,7 @@ if _tc_nested is not None:
 # import misses and the backend patch is skipped.
 sys.path.append(os.path.dirname(nested_src))
 try:
-    from mw_patch import patch_file, revert_nested
+    from mw_patch import patch_file, revert_nested, revert_providers, _atomic_write
 except ImportError as _e:
     print(f'WARNING: cannot import patch/mw_patch.py ({_e}) — skipping backend patch.')
     print('WARNING: middlewared will start with stock (unpatched) modules.')
@@ -776,16 +923,43 @@ except ImportError as _e:
 # .../middlewared/plugins/cloud -> .../middlewared
 mw_dir = os.path.dirname(os.path.dirname(cloud_dir))
 
+# Re-verify stock sources at publication time; never choose by path existence.
+from upstream_contract import Unreadable, select_contract
+
+def _tc_read_source(relpath):
+    try:
+        with open(os.path.join(mw_dir, relpath), encoding='utf-8') as fh:
+            return fh.read()
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeDecodeError) as e:
+        # Any other read failure leaves the contract undecidable: refuse, do not crash.
+        raise Unreadable('%s: %r' % (relpath, e))
+
+_selection = select_contract(_tc_read_source)
+_provider_rejected = False
+if providers_needed:
+    if _selection.provider_profile and _selection.layout:
+        b2_path = os.path.join(mw_dir, _selection.layout.b2_relpath)
+        if _selection.provider_profile == 'typed':
+            B2_BLOCK, RESTIC_BLOCK = B2_TYPED, RESTIC_TYPED
+    else:
+        providers_needed = False
+        _provider_rejected = True
+        print('WARNING: Provider contract unverified at publication; removing stale blocks.')
+
 b2_ok = restic_ok = False
 nested_ok = False
+_rolled_back = False
 
 # ── module: providers (B2/S3) ─────────────────────────────────────────────────
 # Skipped entirely once TrueNAS ships native B2 restic support. That must not
 # take the nested module down with it, so the two are gated independently.
 providers_detail = ''
 if not providers_needed:
-    providers_detail = 'superseded: TrueNAS provides native B2 restic support'
-    print('INFO: Providers module skipped — TrueNAS now supports B2 natively.')
+    providers_detail = 'skipped: native, incompatible or unverified; previous blocks removed'
+    revert_providers(mw_dir)
+    print('INFO: Providers module skipped; previous provider blocks removed.')
 else:
     if os.path.exists(b2_path):
         try:
@@ -806,6 +980,14 @@ else:
             print(f"WARNING: Failed to patch restic.py: {e}")
     else:
         print(f"WARNING: restic.py not found at {restic_path}")
+    if not (b2_ok and restic_ok):
+        b2_ok = restic_ok = False
+        try:
+            revert_providers(mw_dir)
+            _rolled_back = True
+        except Exception as e:
+            print(f'ERROR: Provider rollback failed; manual recovery required: {e}')
+            sys.exit(3)
     providers_detail = (
         'patched on disk in overlay at boot' if (b2_ok and restic_ok)
         else 'b2.py/restic.py not found or write failed'
@@ -848,39 +1030,36 @@ else:
         if missing:
             raise FileNotFoundError('missing: ' + ', '.join(missing))
 
-        # Which flavour of cloud_backup is installed? <= 25.10 is async; TrueNAS 26
-        # rewrote it synchronous. Inject the wrapper that matches: an `async def` on
-        # 26 hands sync.py a coroutine where it unpacks a tuple, and a plain `def` on
-        # 25.10 blocks the event loop.
+        # Which family of cloud_backup is installed? <= 25.10 is async; 26/27 are
+        # synchronous with dict entries; master (28 development) is synchronous
+        # with typed entries and a ServiceContext. Inject only the wrappers whose
+        # family upstream_contract VERIFIED from the stock sources: an `async def`
+        # on 26 hands sync.py a coroutine where it unpacks a tuple, a plain `def`
+        # on 25.10 blocks the event loop, and a dict wrapper on master raises
+        # TypeError on every cloud task validation.
         #
-        # None means the three stock functions disagree, or one could not be read.
-        # Refuse rather than guess -- a half-converted middleware is one this patch
-        # has never seen, and guessing wrong there costs a backup, not a feature.
-        # nested_src is <repo>/patch/truecloud_nested.py, so tools/ is its sibling.
-        # APPEND, never insert(0) -- shadowing the stdlib for this interpreter is a
-        # far worse failure than not finding compat.
-        sys.path.append(
-            os.path.join(os.path.dirname(os.path.dirname(nested_src)), 'tools')
-        )
-        import compat
-        _flavour = compat.async_flavour_tree(mw_dir)
-        if _flavour is None:
-            raise RuntimeError(
-                'cannot tell whether this TrueNAS cloud_backup path is async or '
-                'sync (the wrapped functions disagree, or could not be read)'
-            )
+        # No verified profile means the sources are mixed, unreadable or changed.
+        # Refuse rather than guess -- guessing wrong costs a backup, not a feature.
+        _nested_blocks = {
+            'dict-async': (SNAPSHOT_ASYNC, SYNC_ASYNC, CRUD_ASYNC),
+            'dict-sync': (SNAPSHOT_SYNC, SYNC_SYNC, CRUD_SYNC),
+            'typed-sync': (SNAPSHOT_SYNC, SYNC_TYPED, CRUD_TYPED),
+        }.get(_selection.nested_profile)
+        if _nested_blocks is None:
+            _why = '; '.join(p['detail'] for p in _selection.problems
+                             if p['module'] == 'nested') or 'no verified profile'
+            raise RuntimeError('nested-dataset contract unverified for this TrueNAS '
+                               'cloud_backup path (%s)' % _why)
+        _snapshot_block, _sync_block, _crud_block = _nested_blocks
 
-        _snapshot_block = SNAPSHOT_ASYNC if _flavour else SNAPSHOT_SYNC
-        _sync_block     = SYNC_ASYNC     if _flavour else SYNC_SYNC
-        _crud_block     = CRUD_ASYNC     if _flavour else CRUD_SYNC
-
-        shutil.copyfile(nested_src, nested_dst)   # 1. traversal implementation
+        with open(nested_src, encoding='utf-8') as fh:
+            _atomic_write(nested_dst, fh.read())  # 1. traversal implementation
         patch_file(snapshot_py, _snapshot_block)  # 2. build the staging tree
         patch_file(sync_path, _sync_block)        # 3. tear it down afterwards
         patch_file(crud_py, _crud_block)          # 4. ONLY NOW allow nested tasks
 
-        print('OK: cloud_backup is %s; injected the matching wrappers.'
-              % ('async (TrueNAS <= 25.10)' if _flavour else 'synchronous (TrueNAS 26+)'))
+        print('OK: cloud_backup contract is %s; injected the matching wrappers.'
+              % _selection.nested_profile)
 
         nested_ok = True
         nested_detail = 'nested-dataset snapshots enabled (staging tree)'
@@ -889,8 +1068,13 @@ else:
     except Exception as e:
         nested_detail = f'not applied: {e}'
         print(f'WARNING: Failed to apply nested-snapshot patch: {e}')
-        print('WARNING: Stock nesting guard remains; snapshot option stays unavailable')
-        print('WARNING: for nested datasets. Existing backups are unaffected.')
+        try:
+            revert_nested(mw_dir)
+            _rolled_back = True
+        except Exception as rollback_error:
+            print(f'ERROR: Nested rollback failed; manual recovery required: {rollback_error}')
+            sys.exit(3)
+        print('WARNING: Nested helper disabled and blocks reverted; stock guard restored on restart.')
 
 # One entry per MODULE, not per file. `ok` means "nothing is wrong", so a module
 # that is inactive (superseded, or opt-in and off) is ok -- reporting a disabled
@@ -945,6 +1129,7 @@ patches = {
     'providers': {
         'ok': (not providers_needed) or bool(b2_ok and restic_ok),
         'active': providers_needed,
+        'layout': _selection.layout.id if _selection.layout else None,
         'detail': providers_detail,
     },
     'nested_snapshots': {
@@ -971,9 +1156,11 @@ except OSError as e:
 # Exit code tells the caller whether a middlewared restart is still worth doing:
 #
 #   0  every module that was needed applied cleanly
-#   2  PARTIAL -- one module failed but another landed, so there IS something new
-#      on disk waiting to be loaded
+#   2  a module failed but rollback succeeded, or another module landed;
+#      restart is needed to load changes and discard any old in-memory wrappers
 #   1  nothing landed; a restart would accomplish nothing
+#   3  rollback incomplete; refuse restart and require manual recovery
+#   4  providers rolled back safely; also revert UI before allowing a restart
 #
 # Collapsing 2 into 1 would mean a failing providers patch suppresses the restart
 # that a freshly-applied nested patch needs, leaving it on disk and never loaded.
@@ -981,20 +1168,29 @@ _providers_done = (not providers_needed) or bool(b2_ok and restic_ok)
 _nested_done = (not nested_needed) or nested_ok
 _landed = (providers_needed and b2_ok and restic_ok) or (nested_needed and nested_ok)
 
+if _provider_rejected:
+    sys.exit(4)  # caller must also withdraw provider UI and reload stale classes
 if _providers_done and _nested_done:
     sys.exit(0)
-sys.exit(2 if _landed else 1)
+if providers_needed and not (b2_ok and restic_ok) and _rolled_back:
+    sys.exit(4)
+sys.exit(2 if _landed or _rolled_back else 1)
 PYEOF
         then
             _backend_ok=1
         else
             _rc=$?
-            if [ "$_rc" = "2" ]; then
-                # One module failed, but another was applied and still needs loading.
+            if [ "$_rc" = "2" ] || [ "$_rc" = "4" ]; then
+                # Successful rollback also needs a reload to discard old wrappers.
+                # A provider rollback must also withdraw its UI affordance.
+                if [ "$_rc" = "4" ]; then
+                    _providers_needed=0
+                fi
                 _backend_ok=1
-                echo "WARNING: a module failed to apply; the other landed and will be loaded."
+                echo "WARNING: a module failed to apply; safe disk state requires a reload."
             else
-                _backend_ok=0
+                echo "ERROR: Backend apply failed (status $_rc); refusing further activation; manual recovery required."
+                exit "$_rc"
             fi
         fi
 fi
@@ -1006,7 +1202,12 @@ fi
 echo "--- UI patch ---"
 
 if [ "$_providers_needed" = "0" ]; then
-    echo "Skipped — providers module superseded by native B2 support."
+    _tc_restore_provider_ui || exit 3
+    if [ "$_tc_native_b2" = "yes" ]; then
+        echo "Skipped — providers module superseded by native B2 support."
+    else
+        echo "Skipped — providers module incompatible or unverified."
+    fi
 else
     # Ensure the webui directory is writable before patch_ui.py tries to create a
     # backup and write the patched bundle.  On immutable OS we mount an overlay.
@@ -1053,8 +1254,9 @@ echo "--- deferred restart ---"
 # on a box where B2 has gone native but the nested module was freshly patched —
 # leaving it on disk and never loaded.
 #
-# "No module active at all" cannot reach here: that is the kill-switch branch
-# above, which exits.
+# With both features incompatible, reach here after restoring stock files so a
+# running middlewared can drop stale wrappers. Only confirmed retirement exits
+# through the kill-switch branch above.
 if [ "${TRUECLOUD_REAPPLY:-0}" = "1" ]; then
     # Invoked by patch/wait_restart.sh as its pre-restart re-apply pass. That
     # unit already exists to do the restart and verifies the result, so
@@ -1062,6 +1264,10 @@ if [ "${TRUECLOUD_REAPPLY:-0}" = "1" ]; then
     echo "Re-apply pass from wait_restart.sh — that unit owns the restart."
 elif ! grep -aq middlewared "/proc/$PPID/cmdline" 2>/dev/null; then
     echo "Manual run (parent is not middlewared) — no restart scheduled."
+    if [ "$_backend_ok" = "1" ]; then
+        echo "WARNING: Backend disk state requires a middlewared restart; old wrappers may still be active."
+        echo "  Before running backups, reload the safe disk state: systemctl restart middlewared"
+    fi
 elif [ "$_backend_ok" != "1" ]; then
     echo "Nothing landed on disk — no restart scheduled (nothing new to load)."
 else
