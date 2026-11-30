@@ -2058,3 +2058,182 @@ class TestTheForeignCheckDoesNotBreakWorkingConfigs:
         datasets = DATASETS + [ds("Tank/x", "/mnt/Tap")]
         with pytest.raises(StagingError, match="Tank/x"):
             plan(datasets=datasets)
+
+
+class TestCustodySafetyRegressions:
+    def test_recovered_listing_keeps_unattempted_descendant(self):
+        class ParentOnly(FakeMiddleware):
+            def call_sync(self, method, *args):
+                if len(args) > 1:
+                    raise RuntimeError("recursive unavailable")
+                return super().call_sync(method, *args)
+
+        mw = ParentOnly(["Tap@s", "Tap/child@s"])
+        reads = 0
+
+        def listing(dataset):
+            nonlocal reads
+            reads += 1
+            if reads == 1:
+                raise tn.ZfsError("transient")
+            return mw.list_snapshots(dataset)
+
+        assert delete_snapshot_tree(mw, "Tap@s", attempts=1,
+                                    list_snapshots=listing) == ["Tap/child@s"]
+
+    @pytest.mark.parametrize("failure", ["replace", "fsync"])
+    def test_sidecar_failure_preserves_exact_bytes_and_raises(self, tmp_path, monkeypatch,
+                                                            failure):
+        root = str(tmp_path / "private" / "task")
+        tn._write_sidecar(root, ["Tap@old"])
+        sc = tmp_path / "private" / "task.snapshot"
+        old = sc.read_bytes()
+
+        def fail(*args):
+            raise OSError("disk full")
+
+        monkeypatch.setattr(tn.os, failure, fail)
+        with pytest.raises(OSError, match="disk full"):
+            tn._write_sidecar(root, ["Tap@new"])
+        assert sc.read_bytes() == old
+        assert list(sc.parent.iterdir()) == [sc]
+
+    @pytest.mark.parametrize("unreadable", [False, True])
+    def test_gc_confirms_noop_delete_and_keeps_uncertain_names(self, unreadable):
+        old = "Tap@cloud_backup-5-20200101000000"
+        mw = FakeMiddleware([old])
+        mw.call_sync = lambda *args: True
+        reads = 0
+
+        def listing(dataset):
+            nonlocal reads
+            reads += 1
+            if unreadable and reads > 1:
+                raise tn.ZfsError("unreadable")
+            return [old]
+
+        assert tn.gc_stale_snapshots(mw, "cloud_backup-5", "Tap@current",
+                                     list_snapshots=listing) == [old]
+
+    def test_own_refuses_failed_teardown_and_accounts_for_current(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(tn, "STAGING_BASE", str(tmp_path / "private"))
+        root = tn.staging_root_for("task")
+        tn._write_sidecar(root, ["Tap@old"])
+        monkeypatch.setattr(tn, "teardown", lambda *args: ["still mounted"])
+        deleted = []
+        monkeypatch.setattr(tn, "delete_snapshot_tree",
+                            lambda mw, snap, **kw: deleted.append(snap) or [snap])
+        with pytest.raises(StagingError, match="Tap@new"):
+            tn.own_snapshot(FakeMiddleware(), "task", "Tap@new",
+                            list_snapshots=lambda dataset: [])
+        assert deleted == ["Tap@new"]
+        assert tn._read_sidecar(root) == ["Tap@old"]
+
+    def test_own_failed_publication_reports_survivors(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(tn, "STAGING_BASE", str(tmp_path / "private"))
+        root = tn.staging_root_for("task")
+        tn._write_sidecar(root, ["Tap@old"])
+        sc = tmp_path / "private" / "task.snapshot"
+        old = sc.read_bytes()
+        monkeypatch.setattr(tn, "gc_stale_snapshots", lambda *a, **kw: [])
+        monkeypatch.setattr(tn, "delete_snapshot_tree", lambda mw, snap, **kw: [snap])
+        monkeypatch.setattr(tn.os, "replace",
+                            lambda *a: (_ for _ in ()).throw(OSError("disk full")))
+        with pytest.raises(StagingError, match="Tap@new"):
+            tn.own_snapshot(FakeMiddleware(), "task", "Tap@new")
+        assert sc.read_bytes() == old
+
+    def test_cleanup_failed_teardown_keeps_record_without_deletion(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(tn, "STAGING_BASE", str(tmp_path / "private"))
+        root = tn.staging_root_for("task")
+        tn._write_sidecar(root, ["Tap@old"])
+        monkeypatch.setattr(tn, "teardown", lambda *args: ["still mounted"])
+        mw = FakeMiddleware(["Tap@old"])
+        with pytest.raises(StagingError, match="still mounted"):
+            cleanup_task(mw, "task", list_snapshots=mw.list_snapshots)
+        assert not mw.calls
+        assert tn._read_sidecar(root) == ["Tap@old"]
+
+    @pytest.mark.parametrize("existing_mode", [None, 0o755, 0o700])
+    def test_private_base_before_mount_and_private_sidecar(self, tmp_path, existing_mode):
+        base = tmp_path / "private"
+        if existing_mode is not None:
+            base.mkdir(mode=existing_mode)
+        root = str(base / "task")
+        previous = os.umask(0o022)
+        try:
+            tn._write_sidecar(root, ["Tap@s"])
+            assert os.stat(tn.sidecar_for(root)).st_mode & 0o777 == 0o600
+
+            def runner(cmd):
+                assert os.stat(base).st_mode & 0o077 == 0
+                return type("Result", (), {"returncode": 0})()
+
+            apply_plan([("/fake", root)], runner=runner)
+            assert os.stat(base).st_mode & 0o777 == 0o700
+        finally:
+            os.umask(previous)
+
+    def test_existing_protected_base_not_loosened(self, tmp_path):
+        base = tmp_path / "private"
+        base.mkdir(mode=0o500)
+        tn._private_staging_base(str(base / "task"))
+        assert base.stat().st_mode & 0o777 == 0o500
+
+    @pytest.mark.parametrize("operation", ["publish", "mount"])
+    @pytest.mark.parametrize("base_mode", [0o755, 0o700])
+    def test_unexpected_base_owner_prevents_publication_and_mount(
+        self, tmp_path, monkeypatch, operation, base_mode,
+    ):
+        base = tmp_path / "private"
+        base.mkdir(mode=base_mode)
+        task = base / "task"
+        task.mkdir(mode=0o755)
+        sidecar = base / "task.snapshot"
+        sidecar.write_bytes(b"Tap@old\n")
+        real_lstat = os.lstat
+
+        def unexpected_owner(path, *args, **kwargs):
+            info = real_lstat(path, *args, **kwargs)
+            if os.fspath(path) == str(base):
+                fields = list(info)
+                fields[4] = os.geteuid() + 1
+                return os.stat_result(fields)
+            return info
+
+        monkeypatch.setattr(tn.os, "lstat", unexpected_owner)
+        calls = []
+
+        def runner(cmd):
+            calls.append(cmd)
+            return type("Result", (), {"returncode": 0})()
+
+        with pytest.raises(StagingError, match="owner"):
+            if operation == "publish":
+                tn._write_sidecar(str(task), ["Tap@new"])
+            else:
+                apply_plan([("/fake", str(task))], runner=runner)
+        assert not calls
+        assert sidecar.read_bytes() == b"Tap@old\n"
+        assert base.stat().st_mode & 0o777 == base_mode
+
+    def test_chmod_failure_prevents_mount(self, tmp_path, monkeypatch):
+        base = tmp_path / "private"
+        base.mkdir(mode=0o755)
+        monkeypatch.setattr(tn.os, "chmod",
+                            lambda *a, **kw: (_ for _ in ()).throw(PermissionError("denied")))
+        calls = []
+        with pytest.raises((OSError, StagingError)):
+            apply_plan([("/fake", str(base / "task"))], runner=calls.append)
+        assert not calls
+
+    def test_symlink_ancestor_refused_without_chmod_or_mount(self, tmp_path):
+        public = tmp_path / "public"
+        public.mkdir(mode=0o755)
+        link = tmp_path / "link"
+        link.symlink_to(public, target_is_directory=True)
+        calls = []
+        with pytest.raises(StagingError, match="symlink"):
+            apply_plan([("/fake", str(link / "private" / "task"))], runner=calls.append)
+        assert not calls
+        assert public.stat().st_mode & 0o777 == 0o755

@@ -125,26 +125,28 @@ explicit restarts instead, which is why a manual re-apply must be followed by
 
 ## If TrueNAS adds native support
 
-The patch is **two independent modules**, and each retires on its own — TrueNAS
-is likely to ship one of these natively long before the other, and a module
-going native must not take the other one down with it.
+The patch is **two independent modules** (`providers`: B2/S3 credentials for
+TrueCloud Backup; `nested`: snapshots on datasets with child datasets), and each is
+gated on its own.
 
-| Module | What it does | Detected as native when |
-|---|---|---|
-| **providers** | B2/S3 credentials for TrueCloud Backup (`b2.py`, `restic.py`, UI dropdown) | `B2RcloneRemote` carries a real `get_restic_config()` |
-| **nested** | Snapshots on datasets with child datasets (`plugins/cloud/*`) | the *"no further nesting"* validation is gone from `plugins/cloud/crud.py` |
+Automatic *retirement* is **deliberately disabled** until iX actually ships one of
+these features. Earlier versions guessed: a `get_restic_config()` on
+`B2RcloneRemote` counted as native B2, and a missing *"no further nesting"* guard
+counted as native nesting. Neither proves the feature works -- an override proves no
+credential flow, and a removed guard proves no recursive snapshot -- and a wrong
+guess would set the kill switch permanently. So today:
 
-At every boot `apply.sh` checks both:
-
-- **One module goes native** → that module is skipped and logged; the other keeps
-  working, and the patch stays installed.
-- **Both are done** (native, or nested was never enabled) → the kill switch
-  (`disabled` file) is set, overlays are unmounted, and `apply.log` tells you to
-  run `uninstall.sh`.
-
-So on a box using only the provider patch, native B2 support retires the whole
-thing as before. On a box that also uses nested snapshots, native B2 support
-retires *just* that half.
+- `apply.sh` never reports either module as native. A missing nesting guard is
+  recorded as `unknown`, not native.
+- What decides injection is the **contract check** (`patch/upstream_contract.py`):
+  the installed source must match one of the verified profiles, or the module is
+  refused, TrueNAS is left stock for that module, and the reason is in `apply.log`.
+- If iX ships native B2 or nested support, the contract will almost certainly stop
+  matching and the module will be refused (a missing feature, not a broken backup).
+  If it still matched, the patch's method would shadow the native one. Either way the
+  daily compatibility matrix flags the change, and retiring the module is a reviewed
+  patch release with a positive contract for the native implementation, not a guess
+  at boot.
 
 Check the log after any TrueNAS update:
 ```bash
@@ -153,14 +155,6 @@ tail -20 /mnt/tank/truenas-truecloud-patch/apply.log
 
 `hook_status.json` reports each module separately (`module.providers`,
 `module.nested_snapshots`) with an `active` flag and a reason.
-
-**Scenarios where the auto-detect may not fire** (manual check needed):
-
-| Scenario | What happens | Action |
-|---|---|---|
-| B2 support added to a **base class** (not `B2RcloneRemote` directly) | `__dict__` check misses it; our method shadows native | Uninstall manually |
-| B2 **credential schema changed** (e.g. `provider["account"]` renamed) | `KeyError` on first backup | Uninstall or update the patch |
-| **URL builder** fixed but B2 class unchanged | URL wrapper becomes a no-op; no harm, but patch is dead weight | Uninstall at your convenience |
 
 ---
 
@@ -213,9 +207,11 @@ backup-breaking**, and none of them is visible from the `cloud_backup` files:
 
 All three are fixed as of **v0.7.0**, and 26 is supported.
 
-The first two were straightforward: the patch reads which flavour of `cloud_backup`
-your box declares and injects the wrapper that matches (one implementation of the real
-logic, two thin wrappers), and it carries its own copy of the deleted helper.
+The first two were straightforward: the patch identifies which `cloud_backup` contract
+your box's source matches and injects the wrappers for it (one implementation of the real
+logic, thin per-contract wrappers), and it carries its own copy of the deleted helper.
+The contracts are `dict-async` (24.10-25.10), `dict-sync` (26-27) and `typed-sync`
+(master, see below); source that matches none of them gets no wrappers at all.
 
 The third was not, and it is the one that would have hurt most — `zfs.snapshot.delete`
 is what sweeps the recursive snapshot, and without it **every run would orphan one
@@ -272,10 +268,19 @@ have found the children.
 It was reproduced on a 26 VM (one orphan per zvol, every run, backup green) and closed:
 **ownership of the sweep is no longer conditional on staging.**
 
-`master` (development after 26) **does** report BROKEN: iXsystems are still reshaping
-these functions there, renaming `middleware` → `context` and `cloud_backup` → `entry`
-and adding a required `credentials` parameter. That is a moving target and is
-deliberately not chased; the check keeps reporting it until it settles into a beta,
-which is when it becomes worth fixing. Until then, a box running master would simply
-not get the modules — `apply.sh` refuses to apply a module whose assumptions no longer
-hold, and says why in `apply.log`.
+### master (28-dev): typed models
+
+`master` moved `cloud_backup` to typed models: `restic_backup(context, job, entry,
+credentials, ...)` takes a service context and a model instead of `middleware` and a
+dict, `CloudTaskServiceMixin._validate(self, verrors, name, entry)` lost its `app`
+argument and is scoped by the `schema_prefix` class attribute, and credentials are
+pydantic models. The dict wrappers would raise `TypeError` on every cloud task
+validation there, so the nested module carries a third wrapper pair (`CRUD_TYPED`,
+`SYNC_TYPED`) and the provider module typed B2/restic wrappers.
+
+`apply.sh` no longer guesses the flavour from `async def`: it injects exactly the
+wrappers for the profile `patch/upstream_contract.py` verified in the installed source,
+and refuses a module whose profile is unknown or broken, naming the reason in
+`apply.log`. master is still a moving target and has **not** been run on hardware;
+the static check (see [the evidence](upstream-evidence.md))
+is what says it fits today.

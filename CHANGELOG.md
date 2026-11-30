@@ -10,16 +10,22 @@ worse than no alert, because one day it carries a security fix.
 
 ### Changed
 
+- **Wrappers are chosen from a verified upstream contract, not a version guess.** `patch/upstream_contract.py` inspects the exact functions the patch hooks and selects a provider profile (`dict` or `typed`) and a nested profile (`dict-async` for 24.10-25.10, `dict-sync` for 26-27, `typed-sync` for master/28-dev). Anything it does not recognise is refused, never patched on a guess.
+- **master (28-dev) is supported statically**: new `B2_TYPED`/`RESTIC_TYPED` and `CRUD_TYPED`/`SYNC_TYPED` blocks follow upstream's typed entries, `ServiceContext` and `schema_prefix`. Not yet hardware-run.
+- **A staging-cleanup failure after a successful backup now fails the job** on every profile (24.10 onwards), where it was previously logged and swallowed. A still-mounted staging tree is not a clean success; when the backup itself failed, its error still wins.
+- `tools/compat.py` resolves every ref to one commit before reading it, reports `unknown` (never ok) when a ref cannot be fully inspected, and exits 1 for a break, 2 for unknown. `compat_publish.py` will not touch the report on incomplete release evidence. The plain GA branch of an unreleased line (for example `release/27.0.0`) replaces its RC in the matrix.
 - Re-cutting an existing release now uses an owner-protected `release-refresh-vX.Y.Z` tag instead of manual dispatch, and the compatibility job runs only on its schedule or a push to `main`. CI installs uv from PyPI into a private venv rather than piping an install script.
 
 ### Fixed
 
+- **24.10, 25.04 and 25.10 read as unknown under the stricter contract**; it now accepts their exact `get_restic_config` bodies, the async `setup` in 25.10's provider registry and the `snap` name in 24.10/25.04's zfs snapshot delete. Pinned fixtures for both releases were added.
+- **Install/update safety** (docs/audit-findings.md A001-A005): `update.sh --rollback --check` is a real dry run; a transient snapshot-enumeration failure can no longer drop the ownership record while child snapshots survive; snapshot staging sits under a root-only base so bind mounts cannot bypass restrictive ancestor permissions; `install.sh` builds its midclt JSON with a serializer; and an untracked file-versus-directory conflict blocks an update before rollback history is overwritten.
 - **The compatibility bot no longer files, reopens or holds open its report for a `master`-only break.** `master` is the development branch a major release after the next one; its breakage stays visible in the README matrix, and the report closes once every release and release branch is healthy (#1). Master's findings are also left out of the report's fingerprint, so master turning red or green while a release is broken no longer posts a notifying comment.
 - **Gitea runs the GitHub-style workflows again**: `secret-scan.yml` moved from `.gitea/workflows/` to `.github/workflows/`. Gitea reads only the first workflow directory that exists, so the lone `.gitea/workflows/` file had stopped every `.github/workflows/` workflow on Gitea.
 
 ### Docs
 
-- The README compatibility matrix is regenerated from current TrueNAS release lines (25.10.8, 26.0.0-RC.1, 27.0.0-RC.1, master as 28-dev) by `tools/compat.py --matrix --update-readme`. It checks the patch's source assumptions, not tested hardware.
+- The README compatibility matrix is regenerated from current TrueNAS release lines (24.10.2.4, 25.04.2.6, 25.10.8, the 24.10.2.5 and 25.10.9 branches, 26.0.0-RC.1, 27.0.0, master as 28-dev) by `tools/compat.py --matrix --update-readme`. It checks the patch's source assumptions, not tested hardware.
 
 ## v0.8.0 — 2026-08-26
 ### Changed

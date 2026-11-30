@@ -29,7 +29,7 @@ from compat import (  # noqa: E402
     NESTED,
     PROVIDERS,
     Unreadable,
-    check,
+    _check_signatures as check,
     is_broken,
 )
 
@@ -104,6 +104,8 @@ def loader(files):
 
 
 def check_files(files, modules=None):
+    # These miniature/pass-only trees isolate the original symbol/signature
+    # diagnostics. Full acceptance uses attributed bodies in test_upstream_contract.
     return check(loader(files), modules)
 
 
@@ -111,6 +113,30 @@ def with_(**overrides):
     files = dict(GOOD)
     files.update(overrides)
     return files
+
+
+def test_public_check_preserves_verified_historical_zfs_delete():
+    from upstream_fixture import tree
+
+    files = tree('25')
+    del files['plugins/pool_/snapshot.py']
+    files['plugins/zfs_/snapshot.py'] = '''class ZFSSnapshot(CRUDService):
+    class Config:
+        namespace = 'zfs.snapshot'
+
+    def do_delete(self, id_, options):
+        with libzfs.ZFS() as zfs:
+            snapshot = zfs.get_snapshot(id_)
+            snapshot.delete(defer=options['defer'], recursive=options['recursive'])
+'''
+    result = compat.check(files.get)
+    assert result[NESTED]['profile'] == 'dict-async', result[NESTED]
+    assert result[NESTED]['ok'] and not result[NESTED]['unknown']
+    files['plugins/zfs_/snapshot.py'] = files['plugins/zfs_/snapshot.py'].replace(
+        "recursive=options['recursive']", 'recursive=False')
+    result = compat.check(files.get)
+    assert result[NESTED]['profile'] is None
+    assert any(p['id'] == 'delete-recursive' for p in result[NESTED]['problems'])
 
 
 class TestTheBaseline:
@@ -217,16 +243,18 @@ class TestTheNativeVerdict:
     can say, and it is only a substring match — so it must never outrank BROKEN."""
 
     def test_broken_outranks_native(self):
-        # Guard reworded (reads as native) AND the signatures changed (really broken).
-        # This used to render as good news: green CI, no bug report, and a README row
-        # telling users the feature went native while it was in fact broken.
-        r = check_files(with_(**{
-            "plugins/cloud/crud.py":
-                "class CloudTaskServiceMixin:\n"
-                "    async def _validate(self, verrors, name):\n"
-                "        verrors.add('x', 'no children allowed')\n",
-        }))
-        assert r[NESTED]["native"]
+        # A reworded guard is not native evidence; a changed signature remains
+        # broken rather than being hidden behind a retirement inference.
+        from upstream_fixture import tree
+
+        files = tree('25')
+        files['plugins/cloud/crud.py'] = (
+            "class CloudTaskServiceMixin:\n"
+            "    async def _validate(self, verrors, name):\n"
+            "        verrors.add('x', 'no children allowed')\n"
+        )
+        r = compat.check(files.get)
+        assert not r[NESTED]["native"]
         assert is_broken(r[NESTED])
         assert compat._verdict(r[NESTED]) == "BROKEN"
 
@@ -235,21 +263,83 @@ class TestTheNativeVerdict:
         # file finds OUR OWN line and concludes TrueNAS went native — so the command
         # compat.py's docstring recommends for a live box (`--tree /usr/lib/...`)
         # reported providers as native on every patched machine.
-        r = check_files(with_(**{
-            "rclone/remote/b2.py":
-                "class B2RcloneRemote(BaseRcloneRemote):\n    pass\n"
-                "\n# TRUECLOUD_PATCH — added by truenas-truecloud-patch/patch/apply.sh\n"
-                "B2RcloneRemote.restic = True\n",
-        }))
+        from upstream_fixture import tree
+
+        files = tree('25')
+        files['rclone/remote/b2.py'] += (
+            '\n# TRUECLOUD_PATCH\n'
+            'B2RcloneRemote.restic = True\n'
+            'B2RcloneRemote.get_restic_config = lambda self: ("b2:bucket", {})\n'
+        )
+        r = compat.check(files.get)
         assert not r[PROVIDERS]["native"], "read its own patch as native support"
         assert r[PROVIDERS]["ok"]
 
-    def test_a_genuinely_native_b2_is_native(self):
-        r = check_files(with_(**{
-            "rclone/remote/b2.py":
-                "class B2RcloneRemote(BaseRcloneRemote):\n    restic = True\n",
-        }))
-        assert r[PROVIDERS]["native"]
+    @pytest.mark.parametrize('name,path', [
+        ('25', 'rclone/remote/b2.py'),
+        ('master', 'plugins/cloud/rclone/remote/b2.py'),
+    ])
+    def test_meaningless_tuple_is_not_native_evidence(self, name, path, tmp_path):
+        from upstream_fixture import tree
+
+        files = tree(name)
+        files[path] += '\n    def get_restic_config(self, *args):\n        return "b2:bucket", {}\n'
+        assert not compat.check(files.get)[PROVIDERS]['native']
+        for relpath, source in files.items():
+            target = tmp_path / relpath
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(source)
+        assert not compat.check_tree(str(tmp_path))[PROVIDERS]['native']
+
+    @pytest.mark.parametrize('body', ['restic = True',
+                                     'def get_restic_config(self):\n        pass',
+                                     'def get_restic_config(self):\n        raise RuntimeError',
+                                     'def get_restic_config(self):\n        raise NotImplementedError'])
+    def test_provider_flag_and_stub_are_not_native(self, body):
+        from upstream_fixture import tree
+
+        files = tree('25')
+        files['rclone/remote/b2.py'] = 'class B2RcloneRemote(BaseRcloneRemote):\n    ' + body + '\n'
+        assert not compat.check(files.get)[PROVIDERS]['native']
+
+    @pytest.mark.parametrize('name,path', [
+        ('25', 'rclone/remote/b2.py'),
+        ('master', 'plugins/cloud/rclone/remote/b2.py'),
+    ])
+    @pytest.mark.parametrize('returned', [
+        'NotImplemented', 'False', '()', 'None', '"b2:bucket"',
+        '("b2:bucket",)', '("b2:bucket", False)', '(False, {})',
+    ])
+    def test_invalid_config_returns_are_not_native(self, name, path, returned, tmp_path):
+        from upstream_fixture import tree
+
+        files = tree(name)
+        files[path] += f'\n    def get_restic_config(self, *args):\n        return {returned}\n'
+        assert not compat.check(files.get)[PROVIDERS]['native']
+        for relpath, source in files.items():
+            target = tmp_path / relpath
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(source)
+        assert not compat.check_tree(str(tmp_path))[PROVIDERS]['native']
+
+    def test_native_probe_uses_selected_layout_not_stale_legacy(self):
+        from upstream_fixture import tree
+
+        files = tree('master')
+        files['rclone/remote/b2.py'] = (
+            'class B2RcloneRemote(BaseRcloneRemote):\n'
+            '    def get_restic_config(self, *args):\n'
+            '        return "b2:bucket", {}\n'
+        )
+        assert not compat.check(files.get)[PROVIDERS]['native']
+
+    def test_missing_nesting_guard_is_not_native(self):
+        from upstream_fixture import tree
+
+        files = tree('27')
+        path = 'plugins/cloud/crud.py'
+        files[path] = files[path].replace('no further nesting', 'no children allowed')
+        assert not compat.check(files.get)[NESTED]['native']
 
 
 class TestUpdateReadmeCannotPublishAGuess:
@@ -682,6 +772,20 @@ class TestTheNextMaintenanceReleaseIsChecked:
     def test_a_prerelease_of_an_already_shipped_line_stays_out(self, monkeypatch):
         assert "release/24.10-RC.2" not in self._refs(monkeypatch)
 
+    def test_the_GA_branch_of_an_unshipped_line_supersedes_its_rc(self, monkeypatch):
+        # 2026-11-30: release/27.0.0 was branched (the imminent GA) but untagged,
+        # while 27 had never shipped. It is the next thing out of the door, so it
+        # replaces the RC row; a plain branch of a line with no prerelease at all
+        # (the 25.20 typo) still stays out.
+        heads = [*self.HEADS, "release/26.0.0-RC.1", "release/26.0.0"]
+        monkeypatch.setattr(
+            compat, "_ls_remote",
+            lambda remote, what: self.TAGS if what == "--tags" else heads)
+        refs = compat.discover_refs("origin")
+        assert "release/26.0.0" in refs
+        assert "release/26.0.0-RC.1" not in refs
+        assert "release/25.20.2.2" not in refs
+
     def test_an_untagged_branch_counts_as_UNRELEASED(self, monkeypatch):
         # The exit code keys off this. Calling 25.10.5 "shipped" would fail the build
         # as a live outage on a version nobody is running yet.
@@ -906,3 +1010,234 @@ class TestABrokenMasterAloneFilesNothing:
         writes = self._run(monkeypatch, tmp_path,
                            self._rows(self.BROKEN, self.BROKEN), existing)
         assert not [c for c in writes if c[1].endswith("/comments")], writes
+
+
+# ── pinned refs and truthful reporting ───────────────────────────────────────
+
+SHA_A = "a" * 40
+SHA_B = "b" * 40
+SHA_T = "c" * 40   # an annotated tag object
+SHA_P = "d" * 40   # the commit it peels to
+
+
+def _mod(ok=True, native=False, unknown=False):
+    problems = []
+    if not ok:
+        problems.append({"id": "gone", "detail": "definitely gone", "why": "w",
+                         "state": "broken"})
+    if unknown:
+        problems.append({"id": "unread", "detail": "could not read x", "why": "w",
+                         "state": "unknown"})
+    return {"ok": ok, "native": native, "unknown": unknown, "problems": problems}
+
+
+class TestRefsArePinnedOnce:
+    """Each row is resolved to ONE commit before any file is fetched.
+
+    Fetching ~30 files by a moving branch name could mix two commits in one verdict
+    when iX pushes mid-run, and nothing recorded which commit a row described.
+    """
+
+    def _remote(self, monkeypatch, answers):
+        calls = []
+
+        def fake(remote, patterns):
+            calls.append(tuple(patterns))
+            ans = answers(len(calls))
+            return [(sha, name) for sha, name in ans if name in patterns]
+
+        monkeypatch.setattr(compat, "_ls_remote_shas", fake)
+        return calls
+
+    def test_a_literal_sha_is_already_pinned(self, monkeypatch):
+        calls = self._remote(monkeypatch, lambda n: [])
+        assert compat.resolve_ref(SHA_A) == SHA_A
+        assert calls == []
+
+    def test_a_branch_resolves_to_its_head(self, monkeypatch):
+        self._remote(monkeypatch, lambda n: [(SHA_A, "refs/heads/master")])
+        assert compat.resolve_ref("master") == SHA_A
+
+    def test_an_annotated_tag_resolves_to_the_commit_not_the_tag_object(self, monkeypatch):
+        self._remote(monkeypatch, lambda n: [(SHA_T, "refs/tags/TS-25.10.8"),
+                                             (SHA_P, "refs/tags/TS-25.10.8^{}")])
+        assert compat.resolve_ref("TS-25.10.8") == SHA_P
+
+    def test_a_lightweight_tag_resolves(self, monkeypatch):
+        self._remote(monkeypatch, lambda n: [(SHA_A, "refs/tags/TS-25.10.8")])
+        assert compat.resolve_ref("TS-25.10.8") == SHA_A
+
+    @pytest.mark.parametrize("answer", [
+        [],                                                         # missing
+        [(SHA_A, "refs/heads/x"), (SHA_B, "refs/tags/x")],          # ambiguous
+        [("nothex", "refs/heads/x")],                               # garbage
+    ])
+    def test_missing_ambiguous_or_malformed_is_unreadable(self, monkeypatch, answer):
+        self._remote(monkeypatch, lambda n: answer)
+        with pytest.raises(Unreadable):
+            compat.resolve_ref("x")
+
+    def test_each_row_fetches_every_file_at_one_resolved_commit(self, monkeypatch):
+        # master moves between the two resolutions: each row must still be internally
+        # consistent, and must record which commit it describes.
+        calls = self._remote(monkeypatch, lambda n: [
+            (SHA_A if n == 1 else SHA_P, "refs/heads/master"),
+            (SHA_B, "refs/heads/release/26.0.0-RC.1"),
+        ])
+        fetched = []
+
+        def fetch(ref, path):
+            fetched.append((len(calls), ref))
+            return GOOD.get(path)
+
+        monkeypatch.setattr(compat, "_fetch", fetch)
+        rows = compat.matrix(["master", "release/26.0.0-RC.1"])
+        assert len(calls) == 2, "each row is resolved exactly once"
+        assert [r["sha"] for r in rows] == [SHA_A, SHA_B]
+        assert [r["ref"] for r in rows] == ["master", "release/26.0.0-RC.1"]
+        # master moved to SHA_P after its row was resolved: none of its files may
+        # come from the new commit, and no file is fetched by a moving name.
+        assert {sha for n, sha in fetched if n == 1} == {SHA_A}
+        assert {sha for n, sha in fetched if n == 2} == {SHA_B}
+        json.dumps(rows)   # the row stays JSON for compat_publish
+
+    def test_an_unresolvable_row_is_unknown_and_fetches_nothing(self, monkeypatch):
+        self._remote(monkeypatch, lambda n: [])
+        monkeypatch.setattr(compat, "_fetch", lambda r, p: pytest.fail("fetched"))
+        [row] = compat.matrix(["master"])
+        assert row["sha"] is None
+        for m in row["modules"].values():
+            assert m["unknown"] and m["ok"] and compat._verdict(m) == "unknown"
+
+    def test_single_ref_uses_the_same_path(self, monkeypatch):
+        self._remote(monkeypatch, lambda n: [(SHA_A, "refs/heads/master")])
+        fetched = []
+        monkeypatch.setattr(compat, "_fetch",
+                            lambda r, p: fetched.append(r) or GOOD.get(p))
+        compat.check_ref("master")
+        assert fetched and set(fetched) == {SHA_A}
+
+
+class TestUnknownIsNeverReportedAsGood:
+    """unknown means "could not inspect". It must never print, exit or publish as ok."""
+
+    @pytest.mark.parametrize("m, want", [
+        (_mod(), "ok"),
+        (_mod(native=True), "native"),
+        (_mod(unknown=True), "unknown"),
+        (_mod(native=True, unknown=True), "unknown"),
+        (_mod(ok=False, unknown=True), "BROKEN"),
+        (_mod(ok=False, native=True, unknown=True), "BROKEN"),
+    ])
+    def test_verdict_order(self, m, want):
+        assert compat._verdict(m) == want
+
+    def test_plain_render_of_an_uninspected_module_is_not_ok(self):
+        text = compat.render("x", {PROVIDERS: _mod(unknown=True)})
+        assert "all assumptions hold" not in text
+        assert "[UNKNOWN]" in text and "could not read x" in text
+
+    def test_native_with_unknown_does_not_announce_retirement(self):
+        text = compat.render("x", {PROVIDERS: _mod(native=True, unknown=True)})
+        assert "[NATIVE]" not in text and "[UNKNOWN]" in text
+
+    def test_broken_render_keeps_uncertainty_distinct(self):
+        text = compat.render("x", {PROVIDERS: _mod(ok=False, unknown=True)})
+        assert "[BROKEN]" in text
+        assert "definitely gone" in text
+        assert "could not inspect: could not read x" in text
+
+    def test_markdown_and_text_matrix_show_unknown(self):
+        rows = [{"ref": "TS-25.10.8", "unreleased": False,
+                 "modules": {PROVIDERS: _mod(native=True, unknown=True),
+                             NESTED: _mod()}}]
+        assert "| 25.10.8 | unknown | ok |" in compat.render_markdown(rows)
+        assert "**unknown**" in compat._LEGEND
+        assert "unknown" in compat.render_matrix(rows).splitlines()[-1]
+
+    @pytest.mark.parametrize("modules, rc", [
+        ({PROVIDERS: _mod(), NESTED: _mod()}, 0),
+        ({PROVIDERS: _mod(native=True), NESTED: _mod()}, 0),
+        ({PROVIDERS: _mod(unknown=True), NESTED: _mod()}, 2),
+        ({PROVIDERS: _mod(ok=False), NESTED: _mod(unknown=True)}, 1),
+    ])
+    def test_single_ref_exit_codes(self, monkeypatch, capsys, modules, rc):
+        monkeypatch.setattr(compat, "check_tree", lambda root, mods=None: modules)
+        assert compat.main(["prog", "--tree", "/x"]) == rc
+
+    @pytest.mark.parametrize("rows, rc", [
+        ([("TS-25.10.8", _mod()), ("master", _mod(ok=False))], 0),
+        ([("TS-25.10.8", _mod()), ("master", _mod(unknown=True))], 2),
+        ([("TS-25.10.8", _mod(unknown=True)), ("release/27.0.0-RC.1", _mod())], 2),
+        ([("TS-25.10.8", _mod(ok=False)), ("master", _mod(unknown=True))], 1),
+    ])
+    def test_matrix_exit_codes(self, monkeypatch, capsys, rows, rc):
+        built = [{"ref": ref, "sha": SHA_A, "unreleased": compat.is_unreleased(ref),
+                  "modules": {PROVIDERS: m, NESTED: _mod()}} for ref, m in rows]
+        monkeypatch.setattr(compat, "matrix", lambda refs=None, remote=None: built)
+        assert compat.main(["prog", "--matrix", "--json"]) == rc
+
+    def test_readme_refuses_unknown_even_beside_a_definite_break(self, tmp_path):
+        readme = tmp_path / "README.md"
+        readme.write_text(f"{compat.BEGIN}\nold\n{compat.END}\n")
+        rows = [{"ref": "TS-25.10.8", "unreleased": False,
+                 "modules": {PROVIDERS: _mod(ok=False), NESTED: _mod()}},
+                {"ref": "master", "unreleased": True,
+                 "modules": {PROVIDERS: _mod(unknown=True), NESTED: _mod()}}]
+        with pytest.raises(Unreadable):
+            compat.update_readme(rows, str(readme))
+        assert "old" in readme.read_text()
+
+    def test_dev_label_without_numeric_evidence_is_generic(self):
+        rows = [{"ref": "master", "unreleased": True, "modules": {}}]
+        assert compat.dev_label(rows) == "development"
+
+
+class TestThePublisherNeverActsOnIncompleteEvidence:
+    """Incomplete evidence must not close, file, reopen or rewrite the report."""
+
+    def _run(self, monkeypatch, tmp_path, rows, existing):
+        calls = []
+
+        def fake(url, token, method="GET", data=None):
+            calls.append((method, url, data))
+            if url.endswith("/issues?state=all&per_page=100&limit=100"):
+                return existing
+            return {"number": 9}
+
+        monkeypatch.setattr(compat_publish, "_call", fake)
+        matrix = tmp_path / "m.json"
+        matrix.write_text(json.dumps(rows))
+        rc = compat_publish.main([
+            "prog", "--api", "https://forge/api", "--token", "t",
+            "--matrix", str(matrix)])
+        return rc, [c for c in calls if c[0] != "GET"]
+
+    def _rows(self, release, master=None):
+        return [
+            {"ref": "TS-25.10.8", "unreleased": False,
+             "modules": {PROVIDERS: release, NESTED: _mod()}},
+            {"ref": "master", "unreleased": True,
+             "modules": {PROVIDERS: master or _mod(), NESTED: _mod()}},
+        ]
+
+    OPEN = [{"number": 1, "title": compat_publish.TITLE, "state": "open",
+             "body": "old", "pull_request": None}]
+    CLOSED = [{"number": 1, "title": compat_publish.TITLE, "state": "closed",
+               "body": "old", "pull_request": None}]
+
+    @pytest.mark.parametrize("release", [_mod(unknown=True),
+                                         _mod(ok=False, unknown=True)])
+    @pytest.mark.parametrize("existing", [[], OPEN, CLOSED])
+    def test_unknown_release_rows_mutate_nothing(self, monkeypatch, tmp_path,
+                                                 release, existing):
+        rc, writes = self._run(monkeypatch, tmp_path, self._rows(release), existing)
+        assert rc != 0
+        assert writes == []
+
+    def test_unknown_master_alone_still_lets_a_healthy_release_close(
+            self, monkeypatch, tmp_path):
+        rc, writes = self._run(monkeypatch, tmp_path,
+                               self._rows(_mod(), _mod(unknown=True)), self.OPEN)
+        assert rc == 0
+        assert ("PATCH", "https://forge/api/issues/1", {"state": "closed"}) in writes

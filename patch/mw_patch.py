@@ -17,14 +17,21 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
+
+from upstream_contract import PROVIDER_LAYOUTS
 
 MARKER = "\n# TRUECLOUD_PATCH"
 
-#: Modules the providers module (B2/S3) patches.
-PROVIDER_RELPATHS = [
-    ("rclone", "remote", "b2.py"),
-    ("plugins", "cloud_backup", "restic.py"),
-]
+
+def provider_relpaths() -> tuple[tuple[str, ...], ...]:
+    """Sweep every known provider location, including stale inactive overlays."""
+    return tuple(tuple(layout.b2_relpath.split('/')) for layout in PROVIDER_LAYOUTS) + (
+        ('plugins', 'cloud_backup', 'restic.py'),)
+
+
+#: Keep the public list interface used by existing callers.
+PROVIDER_RELPATHS = list(provider_relpaths())
 
 #: Modules the nested-snapshot module patches. Order matters on revert -- see
 #: revert(): the loadable module goes first.
@@ -42,14 +49,31 @@ NESTED_MODULE = ("plugins", "cloud", "_truecloud_nested.py")
 ALERT_MODULE = ("alert", "source", "truecloud_patch_update.py")
 
 
+def _atomic_write(path, content):
+    try:
+        mode = os.stat(path).st_mode & 0o7777
+    except FileNotFoundError:
+        mode = 0o644
+    fd, temporary = tempfile.mkstemp(prefix=".truecloud-", dir=os.path.dirname(os.path.abspath(path)))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            os.fchmod(fh.fileno(), mode)
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
 def patch_file(path, block):
     """Append `block`, replacing any block we appended before. Idempotent."""
     with open(path, encoding="utf-8") as fh:
         content = fh.read()
     idx = content.find(MARKER)
     base = content[:idx] if idx != -1 else content
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(base.rstrip("\n") + "\n" + block)
+    _atomic_write(path, base.rstrip("\n") + "\n" + block)
 
 
 def unpatch_file(path):
@@ -57,16 +81,12 @@ def unpatch_file(path):
     try:
         with open(path, encoding="utf-8") as fh:
             content = fh.read()
-    except OSError:
+    except FileNotFoundError:
         return False
     idx = content.find(MARKER)
     if idx == -1:
         return False
-    try:
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write(content[:idx].rstrip("\n") + "\n")
-    except OSError:
-        return False
+    _atomic_write(path, content[:idx].rstrip("\n") + "\n")
     return True
 
 
@@ -80,19 +100,32 @@ def revert(mw_dir, relpaths, module_relpath=None):
     Returns the names of what was actually reverted.
     """
     reverted = []
+    errors = []
 
     if module_relpath:
         try:
             os.unlink(os.path.join(mw_dir, *module_relpath))
             reverted.append(module_relpath[-1])
-        except OSError:
+        except FileNotFoundError:
             pass
+        except OSError as exc:
+            errors.append(str(exc))
 
     for rel in relpaths:
-        if unpatch_file(os.path.join(mw_dir, *rel)):
-            reverted.append(rel[-1])
+        try:
+            if unpatch_file(os.path.join(mw_dir, *rel)):
+                reverted.append(rel[-1])
+        except OSError as exc:
+            errors.append(str(exc))
 
+    if errors:
+        raise OSError('Rollback incomplete: ' + '; '.join(errors))
     return reverted
+
+
+def revert_providers(mw_dir):
+    """Undo both provider blocks without disturbing nested support."""
+    return revert(mw_dir, PROVIDER_RELPATHS)
 
 
 def revert_nested(mw_dir):

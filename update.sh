@@ -56,14 +56,37 @@ USAGE
 _abort_if_untracked_blockers() {
     local ref="$1" blocking
 
-    # Set intersection of {untracked, not ignored} and {tracked by the target}. Two
-    # git calls, not one `ls-files --error-unmatch` per file in the target tree.
-    # --exclude-standard is deliberate: git silently overwrites *ignored* files on
-    # checkout, so those are not blockers — only untracked-and-not-ignored ones are.
-    blocking="$(comm -12 \
-        <(git ls-files --others --exclude-standard | sort) \
-        <(git ls-tree -r --name-only "$ref" | sort) \
-        | sed 's/^/    /')"
+    # Include ignored files: Git may silently overwrite those. Compare complete
+    # path components in both directions (file vs target directory and vice versa).
+    # NUL-delimited Git output also preserves whitespace and quoted filenames.
+    if ! blocking="$(python3 - "$ref" <<'PY'
+import os
+import subprocess
+import sys
+
+
+def paths(*args):
+    return set(subprocess.check_output(['git', *args]).split(b'\0')) - {b''}
+
+
+untracked = paths('ls-files', '--others', '-z')
+target = paths('ls-tree', '-r', '--name-only', '-z', sys.argv[1])
+
+
+def ancestors(path):
+    parts = path.split(b'/')
+    return (b'/'.join(parts[:i]) for i in range(1, len(parts)))
+
+
+target_dirs = {parent for path in target for parent in ancestors(path)}
+for path in sorted(untracked):
+    if path in target or path in target_dirs or any(p in target for p in ancestors(path)):
+        print('    ' + repr(os.fsdecode(path)))
+PY
+)"; then
+        echo "ERROR: could not verify untracked checkout blockers; refusing checkout." >&2
+        exit 1
+    fi
 
     [ -n "$blocking" ] || return 0
 
@@ -172,6 +195,11 @@ if [ "$_rollback" -eq 1 ]; then
         exit 1
     fi
     _abort_if_untracked_blockers "$_prev"
+    echo "Rollback target: $_prev"
+    if [ "$_check_only" -eq 1 ]; then
+        echo "--check given; no checkout or install performed."
+        exit 0
+    fi
     echo "Rolling back to $_prev ..."
     git checkout -q --detach "$_prev"
     echo "Reverted. Re-applying ..."
@@ -272,11 +300,40 @@ fi
 
 # ── Apply ─────────────────────────────────────────────────────────────────────
 
-# Record where we were BEFORE moving, so --rollback works even if install.sh dies.
-echo "$_current" > "$_PREV_FILE"
-
 echo "Checking out $_target ..."
 git checkout -q --detach "$_target_sha"
+
+# Checkout succeeded. Publish complete rollback history before invoking install;
+# failed checkout must not destroy the previous useful rollback destination.
+if ! python3 - "$_PREV_FILE" "$_current" <<'PY'
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+path = Path(sys.argv[1])
+temporary = None
+try:
+    with tempfile.NamedTemporaryFile(mode='w', dir=path.parent,
+                                     prefix=path.name + '.', delete=False) as stream:
+        temporary = stream.name
+        stream.write(sys.argv[2] + '\n')
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(temporary, path)
+finally:
+    if temporary is not None and os.path.exists(temporary):
+        os.unlink(temporary)
+PY
+then
+    echo "ERROR: checkout moved to $_target_sha, but rollback history could not be published." >&2
+    echo "  Installation was NOT run. Previous rollback history is unchanged." >&2
+    echo "  Actual pre-checkout revision: $_current" >&2
+    echo "  Recover that revision explicitly, then re-apply:" >&2
+    printf '    git -C %q checkout --detach %q\n' "$PATCH_DIR" "$_current" >&2
+    printf '    bash %q\n' "$PATCH_DIR/install.sh" >&2
+    exit 1
+fi
 echo "  now at $(git describe --tags --always)"
 echo ""
 

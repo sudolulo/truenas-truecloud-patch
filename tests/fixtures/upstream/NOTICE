@@ -1,0 +1,5 @@
+Source fixtures copied from TrueNAS middleware, https://github.com/truenas/middleware.
+Copyright iXsystems, Inc. and upstream contributors. See LICENSE in this directory.
+Sources are unmodified full files pinned by manifest.json (SHA256 and immutable URLs).
+They are inspection/test evidence only, not appliance or runtime certification.
+Tests must never import whole upstream modules or execute their network/storage code.
