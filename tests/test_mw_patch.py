@@ -27,6 +27,31 @@ STOCK = "import os\n\n\ndef stock():\n    return 1\n"
 BLOCK = "\n# TRUECLOUD_PATCH\ninjected = 1\n"
 
 
+def test_provider_removal_sweeps_both_layouts(tmp_path):
+    from mw_patch import provider_relpaths, revert_providers
+    from upstream_contract import PROVIDER_LAYOUTS
+    expected = {tuple(layout.b2_relpath.split('/')) for layout in PROVIDER_LAYOUTS}
+    assert expected <= set(provider_relpaths())
+    mw = build_mw(tmp_path)
+    for rel in NESTED_RELPATHS + list(provider_relpaths()):
+        patch_file(os.path.join(mw, *rel), BLOCK)
+    revert_providers(mw)
+    assert all(MARKER not in read(mw, rel) for rel in provider_relpaths())
+    assert all(MARKER in read(mw, rel) for rel in NESTED_RELPATHS)
+    from pathlib import Path
+    from mw_patch import ALERT_MODULE
+    alert = Path(mw).joinpath(*ALERT_MODULE)
+    alert.parent.mkdir(parents=True)
+    alert.write_text('# project alert\n')
+    unrelated = alert.parent / 'unrelated.py'
+    unrelated.write_text('# not ours\n')
+    revert_all(mw)
+    assert all(MARKER not in read(mw, rel) for rel in NESTED_RELPATHS)
+    assert not os.path.exists(os.path.join(mw, *NESTED_MODULE))
+    assert not alert.exists()
+    assert unrelated.read_text() == '# not ours\n'
+
+
 def build_mw(root):
     """A fake middlewared tree with every file this project touches."""
     mw = os.path.join(root, "middlewared")
@@ -43,6 +68,38 @@ def build_mw(root):
 def read(mw, rel):
     with open(os.path.join(mw, *rel), encoding="utf-8") as fh:
         return fh.read()
+
+
+@pytest.mark.parametrize("operation", ["patch", "unpatch"])
+def test_failed_atomic_replace_preserves_original_and_cleans_temp(tmp_path, monkeypatch, operation):
+    p = tmp_path / "m.py"
+    original = STOCK if operation == "patch" else STOCK + BLOCK
+    p.write_text(original)
+    p.chmod(0o640)
+
+    def fail_replace(*args):
+        raise OSError("injected replace failure")
+
+    monkeypatch.setattr(os, "replace", fail_replace)
+    with pytest.raises(OSError, match="injected replace failure"):
+        if operation == "patch":
+            patch_file(str(p), BLOCK)
+        else:
+            unpatch_file(str(p))
+    assert p.read_text() == original
+    assert p.stat().st_mode & 0o777 == 0o640
+    assert list(tmp_path.iterdir()) == [p]
+
+
+def test_successful_patch_and_unpatch_preserve_mode(tmp_path):
+    p = tmp_path / "m.py"
+    p.write_text(STOCK)
+    p.chmod(0o751)
+    patch_file(str(p), BLOCK)
+    assert p.stat().st_mode & 0o777 == 0o751
+    assert unpatch_file(str(p)) is True
+    assert p.stat().st_mode & 0o777 == 0o751
+    assert p.read_text() == STOCK
 
 
 class TestPatchFile:

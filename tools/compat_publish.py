@@ -109,6 +109,19 @@ def main(argv):
     with open(args.matrix, encoding="utf-8") as fh:
         rows = json.load(fh)
 
+    # Incomplete evidence decides nothing. A row that could not be fully inspected
+    # can neither prove the report stale (close it) nor prove a new break (file or
+    # reopen it), and rewriting the body from it would publish a guess. So any
+    # unknown on a ref the report tracks stops here, before any forge call, and the
+    # run fails so the gap is seen. master is never tracked, so it does not block.
+    uninspected = [r["ref"] for r in rows
+                   if r["ref"] != DEV_REF
+                   and any(m["unknown"] for m in r["modules"].values())]
+    if uninspected:
+        print("not touching the report: could not fully check "
+              + ", ".join(uninspected), file=sys.stderr)
+        return 2
+
     # `master` is the dev branch a major release AFTER the next one. A break there is
     # early warning and is shown in the README matrix, but it is not something a user
     # can be on, so it never files, reopens or holds open the report: a report that

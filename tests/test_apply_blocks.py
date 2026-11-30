@@ -6,6 +6,7 @@ these tests do.
 """
 
 import ast
+import asyncio
 import os
 import re
 import textwrap
@@ -21,19 +22,26 @@ APPLY_SH = os.path.join(os.path.dirname(__file__), "..", "patch", "apply.sh")
 #: installed and injects the matching wrapper -- an `async def` on 26 would hand
 #: sync.py a coroutine where it unpacks a tuple, and a plain `def` on 25.10 would
 #: block the event loop. Both flavours must therefore be valid Python, always.
+#: TrueNAS master (28 development) adds a third, typed family (CRUD_TYPED,
+#: SYNC_TYPED with SNAPSHOT_SYNC), chosen from upstream_contract's verified
+#: nested_profile; see tests/test_upstream_consumers.py.
 EXPECTED_BLOCKS = {
     "B2_BLOCK",
     "RESTIC_BLOCK",
+    "B2_TYPED",
+    "RESTIC_TYPED",
     "SNAPSHOT_ASYNC",
     "SNAPSHOT_SYNC",
     "CRUD_ASYNC",
     "CRUD_SYNC",
     "SYNC_ASYNC",
     "SYNC_SYNC",
+    "CRUD_TYPED",
+    "SYNC_TYPED",
 }
 
 NESTED_BLOCKS = ["SNAPSHOT_ASYNC", "SNAPSHOT_SYNC", "CRUD_ASYNC", "CRUD_SYNC",
-                 "SYNC_ASYNC", "SYNC_SYNC"]
+                 "SYNC_ASYNC", "SYNC_SYNC", "CRUD_TYPED", "SYNC_TYPED"]
 
 
 def heredoc_source():
@@ -83,7 +91,7 @@ def _nested_native_detector():
 
     m = re.search(
         r"^(\s*)_drop = str\.maketrans\(.*?\n\s*if 'nofurthernesting' not in "
-        r"stock_src\.translate\(_drop\):\n\s*result\['native_nested'\] = 'yes'",
+        r"stock_src\.translate\(_drop\):\n\s*result\['native_nested'\] = '(?:yes|unknown)'",
         sh, re.S | re.M,
     )
     assert m, "could not find the native-nested probe in apply.sh"
@@ -99,6 +107,125 @@ def _nested_native_detector():
         return ns["result"]["native_nested"]
 
     return detect
+
+
+@pytest.mark.parametrize("name", ["SNAPSHOT_SYNC", "SNAPSHOT_ASYNC"])
+@pytest.mark.parametrize("cleanup_raises", [False, True])
+def test_failed_custody_publication_wrapper_reports_exact_unconfirmed_tree(
+        name, cleanup_raises, tmp_path, monkeypatch, caplog):
+    import logging
+    import sys
+    import types
+
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "patch"))
+    import truecloud_nested as nested
+
+    snapshot = "Tap@cloud_backup-5-current"
+    child = "Tap/child@cloud_backup-5-current"
+    monkeypatch.setattr(nested, "STAGING_BASE", str(tmp_path / "private"))
+    monkeypatch.setattr(nested, "teardown", lambda *args: [])
+    monkeypatch.setattr(nested, "query_filesystems", lambda *args: [])
+    monkeypatch.setattr(nested, "get_dataset_recursive", lambda *args: ({}, False))
+    monkeypatch.setattr(nested, "gc_stale_snapshots", lambda *a, **kw: [])
+
+    def fail_publication(*args, **kwargs):
+        raise OSError("disk full")
+
+    def sweep(*args, **kwargs):
+        if cleanup_raises:
+            raise nested.ZfsError("cannot confirm")
+        return [child]
+
+    monkeypatch.setattr(nested, "_write_sidecar", fail_publication)
+    monkeypatch.setattr(nested, "delete_snapshot_tree", sweep)
+    block = extract_blocks()[name]
+    block = block[block.index("if _tc_nested is not None:"):]
+    ns = {"_tc_nested": nested, "create_snapshot": lambda *a: None}
+    exec(block, ns)  # noqa: S102 - shipped wrapper against intercepted boundaries
+    mw = types.SimpleNamespace(logger=logging.getLogger("custody-test"))
+    with pytest.raises(nested.StagingError, match="custody publication failed"):
+        ns["_tc_stage"](mw, "/mnt/Tap", "cloud_backup-5", snapshot, "/snapshot")
+    assert snapshot in caplog.text
+    assert (snapshot if cleanup_raises else child) in caplog.text
+    assert "Manual recovery" in caplog.text
+    assert "zfs destroy -r" in caplog.text
+    # Both the core abort and the injected failure handler must report custody.
+    assert sum("Manual recovery" in record.message for record in caplog.records) >= 2
+
+
+@pytest.mark.parametrize("name", ["SYNC_SYNC", "SYNC_ASYNC"])
+def test_cleanup_failure_is_not_normal_backup_success(name):
+    import asyncio
+    import types
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("still mounted")
+
+    async def run_in_thread(fn, *args, **kwargs):
+        return fn(*args, **kwargs)
+
+    async def original_async(*args, **kwargs):
+        return "success"
+
+    mw = types.SimpleNamespace(
+        run_in_thread=run_in_thread,
+        logger=types.SimpleNamespace(warning=lambda *a: None),
+    )
+    ns = {"_tc_nested": types.SimpleNamespace(cleanup_task=fail),
+          "restic_backup": original_async if name.endswith("ASYNC") else lambda *a: "success"}
+    block = extract_blocks()[name]
+    block = block[block.index("if _tc_nested is not None:"):]
+    exec(block, ns)  # noqa: S102 - shipped wrapper, no real middleware
+    with pytest.raises(RuntimeError, match="still mounted"):
+        result = ns["restic_backup"](mw, None, {"id": 5})
+        if name.endswith("ASYNC"):
+            asyncio.run(result)
+
+
+@pytest.mark.parametrize("name", ["SYNC_SYNC", "SYNC_ASYNC"])
+@pytest.mark.parametrize("backup_type", [None, RuntimeError, asyncio.CancelledError])
+@pytest.mark.parametrize("cleanup_type", [None, RuntimeError, asyncio.CancelledError])
+def test_backup_and_cleanup_outcomes_preserve_primary_failure(name, backup_type, cleanup_type, caplog):
+    import logging
+    import types
+
+    backup_failure = backup_type("backup failed") if backup_type else None
+    cleanup_error = cleanup_type("cleanup still mounted") if cleanup_type else None
+
+    def cleanup(*args, **kwargs):
+        if cleanup_error:
+            raise cleanup_error
+
+    def original(*args, **kwargs):
+        if backup_failure:
+            raise backup_failure
+        return "backup result"
+
+    async def original_async(*args, **kwargs):
+        return original(*args, **kwargs)
+
+    async def run_in_thread(fn, *args, **kwargs):
+        return fn(*args, **kwargs)
+
+    mw = types.SimpleNamespace(run_in_thread=run_in_thread, logger=logging.getLogger("cleanup-test"))
+    ns = {"_tc_nested": types.SimpleNamespace(cleanup_task=cleanup),
+          "restic_backup": original_async if name.endswith("ASYNC") else original}
+    block = extract_blocks()[name]
+    exec(block[block.index("if _tc_nested is not None:"):], ns)  # noqa: S102
+
+    def invoke():
+        result = ns["restic_backup"](mw, None, {"id": 5})
+        return asyncio.run(result) if name.endswith("ASYNC") else result
+
+    expected = backup_failure or cleanup_error
+    if expected:
+        with pytest.raises(type(expected)) as caught:
+            invoke()
+        assert caught.value is expected
+    else:
+        assert invoke() == "backup result"
+    if cleanup_error:
+        assert "cleanup still mounted" in caplog.text
 
 
 def test_heredoc_itself_compiles():
@@ -279,8 +406,8 @@ class TestIndependentModules:
             "               'nesting')\n"
         ) == "no"
 
-        # Guard genuinely gone -> native support.
-        assert detect("def _validate(self):\n    pass\n") == "yes"
+        # Guard gone is uncertainty, not evidence of native traversal.
+        assert detect("def _validate(self):\n    pass\n") == "unknown"
 
     def test_nested_native_probe_ignores_our_own_block(self):
         # CRUD_BLOCK quotes the guard message, so scanning the whole file would
@@ -305,7 +432,7 @@ class TestIndependentModules:
         # on disk. Collapsing that into "nothing to do" would leave the module
         # that succeeded permanently unloaded.
         src = heredoc_source()
-        assert "sys.exit(2 if _landed else 1)" in src
+        assert "sys.exit(2 if _landed or _rolled_back else 1)" in src
         assert "_landed = (providers_needed and b2_ok and restic_ok) or (nested_needed and nested_ok)" in src
 
         sh = self._sh()
@@ -368,7 +495,7 @@ def test_guard_is_relaxed_only_after_traversal_is_installed():
     # come last, so a partial failure never leaves "guard removed, traversal gone".
     src = heredoc_source()
     order = [
-        src.index("shutil.copyfile(nested_src, nested_dst)"),
+        src.index("_atomic_write(nested_dst, fh.read())"),
         src.index("patch_file(snapshot_py, _snapshot_block)"),
         src.index("patch_file(sync_path, _sync_block)"),
         src.index("patch_file(crud_py, _crud_block)"),
@@ -438,7 +565,7 @@ class TestTheTwoNativeProbesCannotDrift:
         import compat
 
         shipped = _nested_native_detector()(src)
-        assert (shipped == "yes") == expect_native, (
+        assert shipped == ('unknown' if expect_native else 'no'), (
             f"apply.sh's probe says native={shipped!r} for {src!r}"
         )
 
@@ -619,6 +746,7 @@ class TestTheBlockingWorkNeverRunsOnTheEventLoop:
     @pytest.mark.parametrize("name,fn", [
         ("SNAPSHOT_SYNC", "create_snapshot"),
         ("SYNC_SYNC", "restic_backup"),
+        ("SYNC_TYPED", "restic_backup"),
     ])
     def test_the_sync_flavour_does_not(self, name, fn):
         # On 26 stock already runs this in the thread pool; hopping again would be
@@ -626,22 +754,6 @@ class TestTheBlockingWorkNeverRunsOnTheEventLoop:
         fns = functions(tree_of(name), fn)
         assert fns and isinstance(fns[0], ast.FunctionDef)
         assert not calls_to(fns[0], "middleware.run_in_thread")
-
-
-def test_the_flavour_mapping_is_not_inverted():
-    # `_snapshot_block = SNAPSHOT_ASYNC if _flavour else SNAPSHOT_SYNC` -- inverting it
-    # injects an async wrapper on 26 (a coroutine gets unpacked as a tuple) or a sync
-    # one on 25.10 (the event loop blocks). Every nested backup breaks, both ways.
-    with open(APPLY_SH, encoding="utf-8") as fh:
-        code = " ".join(
-            ln for ln in fh.read().splitlines() if not ln.lstrip().startswith("#")
-        )
-    code = re.sub(r"\s+", " ", code)          # the assignments are space-aligned
-    for block in ("SNAPSHOT", "CRUD", "SYNC"):
-        assert f"{block}_ASYNC if _flavour else {block}_SYNC" in code, (
-            f"the {block} flavour mapping is missing or inverted: _flavour is True for "
-            f"an ASYNC middleware, so it must select {block}_ASYNC"
-        )
 
 
 # ── the compat preflight ─────────────────────────────────────────────────────
@@ -745,9 +857,9 @@ class TestTheBootPreflightRefusesABrokenMiddleware:
 
     def test_an_UNKNOWN_verdict_is_not_reported_as_broken(self, tmp_path):
         # A network error or an unreadable file is not iX deleting our symbols. Calling
-        # it broken would switch a working module off on a healthy box.
+        # it broken would misdescribe uncertainty; it must still refuse injection.
         out = run_preflight({
             "providers": _mod(unknown=True),
             "nested": _mod(unknown=True),
         }, tmp_path)
-        assert "broken" not in out
+        assert out[:2] == ['unknown', 'unknown']
