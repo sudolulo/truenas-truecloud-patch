@@ -59,7 +59,7 @@ def _call(url, token, method="GET", data=None):
         },
         data=json.dumps(data).encode() if data else None,
     )
-    with urllib.request.urlopen(req) as r:  # noqa: S310
+    with urllib.request.urlopen(req, timeout=30) as r:  # noqa: S310
         return json.load(r) if r.length != 0 else {}
 
 

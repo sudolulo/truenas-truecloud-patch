@@ -6,6 +6,17 @@ is deliberate: see [Releasing](docs/releasing.md). Twelve releases were cut on
 live, every one of those interrupts every user. An alert people learn to ignore is
 worse than no alert, because one day it carries a security fix.
 
+## Unreleased
+### Changed
+
+- The compatibility bot's forge API calls now time out after 30s instead of hanging the job.
+- CI runs each check once: shellcheck already fails on bash parse errors, and the injected-block compile tests are part of the main pytest run.
+- Test suite trimmed of checks that policed docs, CI layout and CHANGELOG prose, and of redundant per-version mutation cases; contract, safety and regression tests are kept.
+
+### Docs
+
+- Removed the closed audit ledger (all findings fixed in v0.9.0) and the AI-assistance note in the releasing guide (it lives in NOTICE).
+
 ## v0.9.0 — 2026-11-30
 ### Changed
 
@@ -18,7 +29,7 @@ worse than no alert, because one day it carries a security fix.
 ### Fixed
 
 - **24.10, 25.04 and 25.10 read as unknown under the stricter contract**; it now accepts their exact `get_restic_config` bodies, the async `setup` in 25.10's provider registry and the `snap` name in 24.10/25.04's zfs snapshot delete. Pinned fixtures for both releases were added.
-- **Install/update safety** (docs/audit-findings.md A001-A005): `update.sh --rollback --check` is a real dry run; a transient snapshot-enumeration failure can no longer drop the ownership record while child snapshots survive; snapshot staging sits under a root-only base so bind mounts cannot bypass restrictive ancestor permissions; `install.sh` builds its midclt JSON with a serializer; and an untracked file-versus-directory conflict blocks an update before rollback history is overwritten.
+- **Install/update safety** (audit findings A001-A005): `update.sh --rollback --check` is a real dry run; a transient snapshot-enumeration failure can no longer drop the ownership record while child snapshots survive; snapshot staging sits under a root-only base so bind mounts cannot bypass restrictive ancestor permissions; `install.sh` builds its midclt JSON with a serializer; and an untracked file-versus-directory conflict blocks an update before rollback history is overwritten.
 - **The compatibility bot no longer files, reopens or holds open its report for a `master`-only break.** `master` is the development branch a major release after the next one; its breakage stays visible in the README matrix, and the report closes once every release and release branch is healthy (#1). Master's findings are also left out of the report's fingerprint, so master turning red or green while a release is broken no longer posts a notifying comment.
 - **Gitea runs the GitHub-style workflows again**: `secret-scan.yml` moved from `.gitea/workflows/` to `.github/workflows/`. Gitea reads only the first workflow directory that exists, so the lone `.gitea/workflows/` file had stopped every `.github/workflows/` workflow on Gitea.
 
