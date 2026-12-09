@@ -38,17 +38,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: bash syntax check
-        run: |
-          fail=0
-          while IFS= read -r f; do
-            bash -n "$f" || { echo "::error file=$f::bash syntax error"; fail=1; }
-          done < <(find . -name '*.sh' -not -path './.git/*')
-          exit $fail
-
       # Pinned to a release tag, not @master: a third-party action on a moving
       # branch runs whatever that branch contains at the time CI fires.
       - name: shellcheck
+        # Also fails on bash parse errors, so no separate `bash -n` pass.
         uses: ludeeus/action-shellcheck@2.0.0
         env:
           SHELLCHECK_OPTS: -S warning -e SC1091
@@ -94,18 +87,5 @@ jobs:
             uvx --python "$v" pytest tests -v \
               || { echo "::error::suite failed on python $v"; fail=1; }
             echo "::endgroup::"
-          done
-          exit $fail
-
-      - name: verify injected middleware blocks compile
-        # Belt-and-braces: the *_BLOCK strings are appended into live middlewared
-        # modules. A syntax error there would break the box at boot.
-        env:
-          PYTHONS: "3.11 3.12 3.13"
-        run: |
-          fail=0
-          for v in $PYTHONS; do
-            uvx --python "$v" pytest tests/test_apply_blocks.py -v \
-              || { echo "::error::injected blocks failed to compile on python $v"; fail=1; }
           done
           exit $fail

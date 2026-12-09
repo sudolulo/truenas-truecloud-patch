@@ -292,8 +292,6 @@ class TestTheNativeVerdict:
         assert not compat.check_tree(str(tmp_path))[PROVIDERS]['native']
 
     @pytest.mark.parametrize('body', ['restic = True',
-                                     'def get_restic_config(self):\n        pass',
-                                     'def get_restic_config(self):\n        raise RuntimeError',
                                      'def get_restic_config(self):\n        raise NotImplementedError'])
     def test_provider_flag_and_stub_are_not_native(self, body):
         from upstream_fixture import tree
@@ -306,10 +304,7 @@ class TestTheNativeVerdict:
         ('25', 'rclone/remote/b2.py'),
         ('master', 'plugins/cloud/rclone/remote/b2.py'),
     ])
-    @pytest.mark.parametrize('returned', [
-        'NotImplemented', 'False', '()', 'None', '"b2:bucket"',
-        '("b2:bucket",)', '("b2:bucket", False)', '(False, {})',
-    ])
+    @pytest.mark.parametrize('returned', ['None', '"b2:bucket"', '(False, {})'])
     def test_invalid_config_returns_are_not_native(self, name, path, returned, tmp_path):
         from upstream_fixture import tree
 

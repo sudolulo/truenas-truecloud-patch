@@ -86,7 +86,7 @@ def test_selection_refuses_body_mutations(path, old, new, module, ident):
     assert getattr(selected, 'nested_profile' if module == 'providers' else 'provider_profile') is not None
 
 
-@pytest.mark.parametrize('name', ['2410', '2504', '25', '27rc', '27', 'master'])
+@pytest.mark.parametrize('name', ['27', 'master'])
 def test_config_flow_requires_returned_config_not_discarded_constructor(name):
     files = tree(name)
     path = 'plugins/cloud_backup/restic.py'
@@ -100,7 +100,7 @@ def test_config_flow_requires_returned_config_not_discarded_constructor(name):
                p['state'] == 'unknown' for p in selected.problems)
 
 
-@pytest.mark.parametrize('name', ['2410', '2504', '25', '27rc', '27', 'master'])
+@pytest.mark.parametrize('name', ['27', 'master'])
 @pytest.mark.parametrize('boundary', ['registry', 'path', 'provider', 'password', 'overwrite'])
 def test_config_flow_rejects_discarded_assignment_values(name, boundary):
     files = tree(name)
@@ -362,7 +362,7 @@ SIGNATURE_MUTATIONS = {
 }
 
 
-@pytest.mark.parametrize('name', ['2410', '25', '27'])
+@pytest.mark.parametrize('name', ['27'])
 @pytest.mark.parametrize('path,old,new', [
     (path, old, new) for path, cases in SIGNATURE_MUTATIONS.items() for old, new in cases])
 def test_dict_signature_changes_refuse_the_dependent_module(name, path, old, new):

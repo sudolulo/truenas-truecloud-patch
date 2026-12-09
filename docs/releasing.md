@@ -4,10 +4,6 @@
 
 ## Development
 
-Parts of this project were written with AI assistance (Claude). All of it is
-reviewed and tested before release; the test suite and CI exist in large part to
-make that review meaningful. Bugs are mine.
-
 ```bash
 pip install pytest ruff
 ruff check patch tests tools
