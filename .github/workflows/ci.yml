@@ -31,6 +31,11 @@ permissions:
 #
 # The cost is wall-clock parallelism, and this repo does not need it: the suite
 # is ~1.5s, so container start and interpreter downloads dominate either way.
+# A newer push or PR update cancels this workflow's older run on the same ref.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   ci:
     name: ci (shell + python 3.11-3.13)

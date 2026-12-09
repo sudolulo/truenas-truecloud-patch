@@ -9,6 +9,7 @@ worse than no alert, because one day it carries a security fix.
 ## Unreleased
 ### Changed
 
+- CI: a newer push or PR update cancels the older queued or running test run on the same ref (workflow `concurrency`), so superseded commits no longer hold the shared runner; release and publish workflows queue instead of cancelling.
 - The compatibility bot's forge API calls now time out after 30s instead of hanging the job.
 - CI runs each check once: shellcheck already fails on bash parse errors, and the injected-block compile tests are part of the main pytest run.
 - Test suite trimmed of checks that policed docs, CI layout and CHANGELOG prose, and of redundant per-version mutation cases; contract, safety and regression tests are kept.
