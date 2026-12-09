@@ -29,6 +29,11 @@ on:
 permissions:
   contents: write
 
+# Runs on the same ref queue behind each other; a publishing run is never cancelled mid-way.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
