@@ -76,8 +76,9 @@ echo ""
 echo "Unmounting truecloud overlays (if any) ..."
 _ov_found=0
 for _tag in mw ui; do
-    if mount | grep -qF "truecloud-${_tag} on "; then
-        _ov_mnt=$(mount | grep "truecloud-${_tag} on " | awk '{print $3}' | head -1)
+    result=$(mount | grep -F "truecloud-${_tag} on " || true)
+    if [ -n "$result" ]; then
+        _ov_mnt=$(echo "$result" | awk '{print $3}' | head -1)
         if umount "$_ov_mnt" 2>/dev/null; then
             echo "  Unmounted: $_ov_mnt"
         else
