@@ -70,7 +70,7 @@ done
 [ -n "$target" ] || usage 2
 [ -n "$mode" ] || die "pick a stage: --rc (candidate) or --promote (stable)"
 
-printf '%s' "$target" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
+printf '%s' "$target" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' >/dev/null \
   || die "version must be plain X.Y.Z (the -rcN suffix is added for you)"
 
 # ── preflight ────────────────────────────────────────────────────────────────

@@ -288,7 +288,7 @@ echo ""
 echo "Patch log (this run):"
 tail -c "+$((_log_start + 1))" "$PATCH_DIR/apply.log" 2>/dev/null || true
 echo ""
-if tail -c "+$((_log_start + 1))" "$PATCH_DIR/apply.log" 2>/dev/null | grep -qE "WARNING:|ERROR:"; then
+if tail -c "+$((_log_start + 1))" "$PATCH_DIR/apply.log" 2>/dev/null | grep -E "WARNING:|ERROR:" >/dev/null; then
     echo "WARNING: apply.sh reported one or more issues — see log above for details."
     echo ""
 fi

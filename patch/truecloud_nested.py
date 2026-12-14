@@ -314,6 +314,77 @@ def _zfs_lines(args, runner=None, fields=None):
     return rows
 
 
+RUNNER_ZVOLS = ("Tap/depot-vm/root", "Tap/depot-vm/scratch")
+
+
+def verify_runner_snapshot(snapshot, logger=None):
+    """Account for every dataset, including volumes that cannot enter the file tree."""
+    validate_runner_zvols()
+    rows = _zfs_lines(
+        ["list", "-H", "-o", "name,type", "-t", "filesystem,volume", "-r", "Tap"],
+        fields=2,
+    )
+    snapname = snapshot.partition("@")[2]
+    actual = set(snapshot_tree_names(snapshot, list_snapshot_names("Tap")))
+    expected = {f"{name}@{snapname}" for name, _ in rows if name not in RUNNER_ZVOLS}
+    if actual != expected:
+        raise StagingError(
+            "task5 snapshot inventory differs from all Tap datasets minus runner zvols: "
+            f"missing={sorted(expected - actual)!r}, unexpected={sorted(actual - expected)!r}"
+        )
+    if logger:
+        logger.info("truecloud-patch: task5 intentionally excludes zvols %s; verified %d snapshots; "
+                    "volumes are never staged or uploaded", ", ".join(RUNNER_ZVOLS), len(actual))
+
+
+def validate_runner_zvols():
+    """Fail closed if a local exclusion could hide filesystem data instead of a zvol."""
+    rows = _zfs_lines(
+        ["list", "-H", "-o", "name,type", "-t", "filesystem,volume", "-r", "Tap"],
+        fields=2,
+    )
+    types = dict(rows)
+    if any(types.get(name) != "volume" for name in RUNNER_ZVOLS):
+        raise StagingError("task5 runner snapshot exclusions require both exact datasets to be zvols")
+
+
+class RunnerSnapshotMiddleware:
+    """Narrow adapter: retain stock path/time/API semantics, only add create exclusions.
+
+    Never replace the middleware's methods globally: another task may run concurrently.
+    Staging and sweeping still use the real middleware and complete inventories.
+    """
+    def __init__(self, middleware):
+        self._middleware = middleware
+
+    def __getattr__(self, name):
+        return getattr(self._middleware, name)
+
+    @staticmethod
+    def _data(data):
+        values = data if isinstance(data, dict) else vars(data)
+        if values.get("dataset") != "Tap" or values.get("recursive") is not True:
+            raise StagingError("task5 runner exclusions require a recursive Tap snapshot")
+        update = {"exclude": list(RUNNER_ZVOLS)}
+        return (dict(data, **update) if isinstance(data, dict)
+                else data.model_copy(update=update))
+
+    async def call(self, method, *args, **kwargs):
+        if method == "zfs.snapshot.create":
+            args = (self._data(args[0]), *args[1:])
+        return await self._middleware.call(method, *args, **kwargs)
+
+    def call_sync(self, method, *args, **kwargs):
+        if method == "zfs.snapshot.create":
+            args = (self._data(args[0]), *args[1:])
+        return self._middleware.call_sync(method, *args, **kwargs)
+
+    def call_sync2(self, method, data):
+        if method != self._middleware.services.zfs.resource.snapshot.create_impl:
+            raise StagingError("unexpected typed snapshot create boundary")
+        return self._middleware.call_sync2(method, self._data(data))
+
+
 def query_filesystems(middleware=None, runner=None):
     """Every FILESYSTEM dataset, in the shape the planner speaks -- read from ZFS.
 
