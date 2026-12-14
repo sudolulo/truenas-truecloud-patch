@@ -7,6 +7,10 @@ live, every one of those interrupts every user. An alert people learn to ignore 
 worse than no alert, because one day it carries a security fix.
 
 ## Unreleased
+### Fixed
+
+- Local task5 `/mnt/Tap` recursive backups exclude only the Depot runner root/scratch zvols, avoiding rollback-blocking snapshots while verifying every remaining dataset snapshot and retaining complete staging and sweep accounting. No other task or Cloud Sync snapshot creation changes.
+
 ### Changed
 
 - CI: a newer push or PR update cancels the older queued or running test run on the same ref (workflow `concurrency`), so superseded commits no longer hold the shared runner; release and publish workflows queue instead of cancelling.

@@ -639,7 +639,7 @@ SNAPSHOT_CORE = _NESTED_IMPORT + """
 if _tc_nested is not None:
     _tc_orig_create_snapshot = create_snapshot
 
-    def _tc_stage(middleware, path, name, snapshot, snap_path):
+    def _tc_stage(middleware, path, name, snapshot, snap_path, runner_excludes=False):
         # Synchronous, and always called from a worker thread (see above).
         #
         # ONLY cloud_backup. Bail out before touching anything otherwise.
@@ -665,6 +665,8 @@ if _tc_nested is not None:
 
         _logger = getattr(middleware, "logger", None)
         try:
+            if runner_excludes:
+                _tc_nested.verify_runner_snapshot(snapshot, logger=_logger)
             # Enumerate datasets AFTER the snapshot, never before. The snapshot is
             # the point-in-time truth; a list read beforehand could miss a dataset
             # created in the gap, which the recursive snapshot WOULD capture but
@@ -733,9 +735,14 @@ if _tc_nested is not None:
 
 SNAPSHOT_ASYNC = SNAPSHOT_CORE + """
     async def create_snapshot(middleware, path, name="cloud_task-onetime"):
-        snapshot, snap_path = await _tc_orig_create_snapshot(middleware, path, name)
+        _tc_middleware = middleware
+        if name == "cloud_backup-5" and path == "/mnt/Tap":
+            await middleware.run_in_thread(_tc_nested.validate_runner_zvols)
+            _tc_middleware = _tc_nested.RunnerSnapshotMiddleware(middleware)
+        snapshot, snap_path = await _tc_orig_create_snapshot(_tc_middleware, path, name)
         return await middleware.run_in_thread(
-            _tc_stage, middleware, path, name, snapshot, snap_path
+            _tc_stage, middleware, path, name, snapshot, snap_path,
+            _tc_middleware is not middleware,
         )
 
     create_snapshot._truecloud_patched = True
@@ -743,8 +750,13 @@ SNAPSHOT_ASYNC = SNAPSHOT_CORE + """
 
 SNAPSHOT_SYNC = SNAPSHOT_CORE + """
     def create_snapshot(middleware, path, name="cloud_task-onetime"):
-        snapshot, snap_path = _tc_orig_create_snapshot(middleware, path, name)
-        return _tc_stage(middleware, path, name, snapshot, snap_path)
+        _tc_middleware = middleware
+        if name == "cloud_backup-5" and path == "/mnt/Tap":
+            _tc_nested.validate_runner_zvols()
+            _tc_middleware = _tc_nested.RunnerSnapshotMiddleware(middleware)
+        snapshot, snap_path = _tc_orig_create_snapshot(_tc_middleware, path, name)
+        return _tc_stage(middleware, path, name, snapshot, snap_path,
+                         _tc_middleware is not middleware)
 
     create_snapshot._truecloud_patched = True
 """

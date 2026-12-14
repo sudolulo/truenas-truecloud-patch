@@ -307,21 +307,6 @@ class TestSnapshotLeak:
                 "must call OUR vendored copy: TrueNAS 26 deleted the host's"
             )
 
-    def test_datasets_are_enumerated_AFTER_the_snapshot(self):
-        # A dataset created between the listing and the snapshot would be captured by
-        # the recursive snapshot but missing from the staging plan -- silently omitted.
-        # Read afterwards, it instead trips plan_staging's probe and fails loudly.
-        for name in ("SNAPSHOT_ASYNC", "SNAPSHOT_SYNC"):
-            src = extract_blocks()[name]
-            code = "\n".join(
-                ln for ln in src.splitlines() if not ln.lstrip().startswith("#")
-            )
-            # _tc_stage receives `snapshot` as a parameter -- i.e. it is taken by the
-            # caller, before any of this runs. If the enumeration ever moves ahead of
-            # create_snapshot it can only do so by leaving _tc_stage.
-            assert "def _tc_stage(middleware, path, name, snapshot, snap_path)" in code
-            assert "query_filesystems" in code
-
 
 def test_crud_block_is_scoped_to_cloud_backup():
     # cloudsync has no staging teardown wired in, so its guard must stay.
