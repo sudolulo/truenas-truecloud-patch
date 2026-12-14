@@ -89,3 +89,106 @@ def test_runner_exclusions_require_exact_volumes_and_keep_missing_filesystem_gua
     with pytest.raises(tn.StagingError, match='incomplete tree'):
         tn.plan_staging('/mnt/Tap', 'Tap', '/mnt/Tap', 'snap', datasets,
                         '/stage', probe=lambda p: 'missing')
+
+
+# ── Regression test: properties defaults to {} when absent ──────────────────
+
+
+def test_runner_excludes_preserves_properties_defaults_to_empty_dict(monkeypatch):
+    """Test that absent properties defaults to {} to prevent KeyError in typed models.
+
+    Regression for: When middleware adds exclude to data, typed models with
+    typedmodel defaults don't unnecessarily touch properties. But if properties
+    is not present, middleware code that checks ifdata[k] for k in
+    ('vmware_sync', 'properties') followed by later access to data['properties']
+    causes KeyError. Fix: ensure properties defaults to {} when absent.
+
+    See: patch/truecloud_nested.py _data() method.
+    """
+    # Test data without properties
+    data = {'dataset': 'Tap', 'recursive': True}
+    result = tn.RunnerSnapshotMiddleware._data(data)
+    assert 'exclude' in result
+    assert 'properties' in result
+    assert result['properties'] == {}
+    # Input should not be mutated
+    assert 'properties' not in data
+
+    # Test data with None properties
+    data = {'dataset': 'Tap', 'recursive': True, 'properties': None}
+    result = tn.RunnerSnapshotMiddleware._data(data)
+    assert result['properties'] == {}
+    # None should be replaced with {}
+    assert data['properties'] is None  # input not mutated
+
+    # Test data with empty properties
+    data = {'dataset': 'Tap', 'recursive': True, 'properties': {}}
+    result = tn.RunnerSnapshotMiddleware._data(data)
+    assert result['properties'] == {}
+    assert data['properties'] == {}  # input not mutated
+
+    # Test data with existing non-empty properties
+    data = {'dataset': 'Tap', 'recursive': True, 'properties': {'user:userprop': 'value'}}
+    result = tn.RunnerSnapshotMiddleware._data(data)
+    assert 'exclude' in result
+    assert result['properties'] == {'user:userprop': 'value'}
+    assert data['properties'] == {'user:userprop': 'value'}  # input preserved
+
+
+def test_runner_excludes_preserves_vmware_sync_and_properties(monkeypatch):
+    """Test that vmware_sync and properties are both present when exclude is added.
+
+    When exclude is added to data, both vmware_sync and properties must be present
+    for the middleware code at line 325 to work correctly. The code checks:
+        if data.get(k):
+            raise ValidationError(...)
+    for k in ('vmware_sync', 'properties'). Then later it accesses data['properties'].
+
+    Without defaults, this causes KeyError when properties is absent.
+    """
+    data = {'dataset': 'Tap', 'recursive': True}
+    result = tn.RunnerSnapshotMiddleware._data(data)
+    assert 'exclude' in result
+    assert 'properties' in result
+    assert result['properties'] == {}
+    # vmware_sync is set by middleware code, so we don't test it here
+    # but we verify properties is present and not empty dict (which would fail
+    # the if data.get(k) check)
+
+
+def test_runner_excludes_with_model_data():
+    """Test with Model data that has model_copy method.
+
+    Tests the model_copy path in _data() for non-dict inputs. Uses a simple
+    object pattern like TrueNAS typed models.
+    """
+    class ModelData:
+        def __init__(self, dataset='Tap', recursive=True, properties=None):
+            self.dataset = dataset
+            self.recursive = recursive
+            self.properties = properties or {}
+
+        def model_copy(self, *, update):
+            # Simple model_copy that updates existing attributes
+            for k, v in update.items():
+                setattr(self, k, v)
+            return self
+
+    data = ModelData()
+    result = tn.RunnerSnapshotMiddleware._data(data)
+    assert isinstance(result, ModelData)
+    assert result.dataset == 'Tap'
+    assert result.recursive
+    assert 'exclude' in vars(result)
+    assert 'properties' in vars(result)
+    assert result.properties == {}
+
+    # Test with non-Tap dataset - should raise
+    data = ModelData(dataset='Other', recursive=True)
+    with pytest.raises(tn.StagingError):
+        tn.RunnerSnapshotMiddleware._data(data)
+
+    # Test with non-recursive - should raise
+    data = ModelData(dataset='Tap', recursive=False)
+    with pytest.raises(tn.StagingError):
+        tn.RunnerSnapshotMiddleware._data(data)

@@ -366,6 +366,10 @@ class RunnerSnapshotMiddleware:
         if values.get("dataset") != "Tap" or values.get("recursive") is not True:
             raise StagingError("task5 runner exclusions require a recursive Tap snapshot")
         update = {"exclude": list(RUNNER_ZVOLS)}
+        # Ensure properties exists with default {} to prevent KeyError in typed models
+        # when middleware code checks ifdata[k] for properties after exclude is added
+        if "properties" not in values or not values.get("properties"):
+            update["properties"] = {}
         return (dict(data, **update) if isinstance(data, dict)
                 else data.model_copy(update=update))
 

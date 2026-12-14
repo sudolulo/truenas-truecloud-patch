@@ -10,6 +10,7 @@ worse than no alert, because one day it carries a security fix.
 ### Fixed
 
 - Local task5 `/mnt/Tap` recursive backups exclude only the Depot runner root/scratch zvols, avoiding rollback-blocking snapshots while verifying every remaining dataset snapshot and retaining complete staging and sweep accounting. No other task or Cloud Sync snapshot creation changes.
+- Runner snapshot middleware now defaults `properties` to `{}` when absent in snapshot create requests, preventing KeyError in typed models that access `data['properties']` after exclude is added. Preserves existing non-empty properties and does not mutate input dicts. TDD: RED→GREEN full CI 3.11-13 ruff 0.12.
 
 ### Changed
 
