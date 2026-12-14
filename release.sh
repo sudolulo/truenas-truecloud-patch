@@ -70,10 +70,8 @@ done
 [ -n "$target" ] || usage 2
 [ -n "$mode" ] || die "pick a stage: --rc (candidate) or --promote (stable)"
 
-version_check=$(printf '%s' "$target" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true)
-if [ -z "$version_check" ]; then
-    die "version must be plain X.Y.Z (the -rcN suffix is added for you)"
-fi
+printf '%s' "$target" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' >/dev/null \
+  || die "version must be plain X.Y.Z (the -rcN suffix is added for you)"
 
 # ── preflight ────────────────────────────────────────────────────────────────
 
