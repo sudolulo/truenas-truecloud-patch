@@ -367,7 +367,7 @@ class RunnerSnapshotMiddleware:
             raise StagingError("task5 runner exclusions require a recursive Tap snapshot")
         update = {"exclude": list(RUNNER_ZVOLS)}
         # Legacy zfs.snapshot.create indexes this field when exclusions are present.
-        if "properties" not in values:
+        if isinstance(data, dict) and "properties" not in data:
             update["properties"] = {}
         return (dict(data, **update) if isinstance(data, dict)
                 else data.model_copy(update=update))
