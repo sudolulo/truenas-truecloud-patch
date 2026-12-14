@@ -89,3 +89,34 @@ def test_runner_exclusions_require_exact_volumes_and_keep_missing_filesystem_gua
     with pytest.raises(tn.StagingError, match='incomplete tree'):
         tn.plan_staging('/mnt/Tap', 'Tap', '/mnt/Tap', 'snap', datasets,
                         '/stage', probe=lambda p: 'missing')
+
+
+class LegacySnapshotMiddleware:
+    async def call(self, method, data):
+        assert method == 'zfs.snapshot.create'
+        data.setdefault('vmware_sync', False)
+        for key in ('vmware_sync', 'properties'):
+            if data[key]:
+                raise ValueError('unsupported with exclusions')
+        return data['properties']
+
+
+def test_legacy_snapshot_defaults_and_rejects_nonempty_properties():
+    adapter = tn.RunnerSnapshotMiddleware(LegacySnapshotMiddleware())
+    request = {'dataset': 'Tap', 'recursive': True}
+    assert asyncio.run(adapter.call('zfs.snapshot.create', request)) == {}
+    assert request == {'dataset': 'Tap', 'recursive': True}
+    request['properties'] = {'user:label': 'retain'}
+    with pytest.raises(ValueError, match='unsupported with exclusions'):
+        asyncio.run(adapter.call('zfs.snapshot.create', request))
+    assert request['properties'] == {'user:label': 'retain'}
+    assert 'exclude' not in request and 'vmware_sync' not in request
+
+
+def test_typed_snapshot_preserves_properties_and_original_model():
+    properties = {'user:label': 'retain'}
+    request = Model(dataset='Tap', recursive=True, properties=properties)
+    result = tn.RunnerSnapshotMiddleware._data(request)
+    assert result is not request and result.properties == properties
+    assert result.exclude == list(tn.RUNNER_ZVOLS)
+    assert vars(request) == {'dataset': 'Tap', 'recursive': True, 'properties': properties}
