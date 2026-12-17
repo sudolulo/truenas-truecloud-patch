@@ -70,7 +70,7 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version: "3.15"
 
       # Never publish a release for code that does not pass its own tests. A
       # tagged commit is what people install; it has to be at least as good as

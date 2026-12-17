@@ -54,7 +54,7 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version: "3.15"
 
       # ONE pass over the network. Every other step renders from this JSON -- calling
       # compat.py three times would re-fetch every file from every release line three
