@@ -64,6 +64,14 @@ jobs:
       #
       # Pinned for the same reason ruff is pinned below: an unpinned uv means any
       # upstream release can turn main red with no code change here.
+      - name: cache uv
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/uv
+            ~/.local/share/uv/python
+          key: uv-truecloud-v1-${{ runner.os }}-${{ runner.arch }}
+
       - name: install uv
         env:
           UV_VERSION: "0.11.21"
@@ -82,15 +90,27 @@ jobs:
       # fails -- that is what `fail-fast: false` bought when this was a matrix,
       # and losing it would mean a 3.11 break hides whether 3.12 and 3.13 are
       # fine, which is exactly the information you want at that moment.
-      - name: pytest
+      - name: pytest (parallel across 3.11, 3.12, 3.13)
         env:
           PYTHONS: "3.11 3.12 3.13"
         run: |
-          fail=0
+          set -u
+          LOGDIR="$(mktemp -d)"
+          trap 'rm -rf "$LOGDIR"' EXIT
+          PIDS=()
           for v in $PYTHONS; do
+            uvx --python "$v" pytest tests -v >"$LOGDIR/$v.log" 2>&1 &
+            PIDS+=("$v:$!")
+          done
+          fail=0
+          for entry in "${PIDS[@]}"; do
+            v="${entry%%:*}"
+            pid="${entry#*:}"
+            rc=0
+            wait "$pid" || rc=$?
             echo "::group::pytest on python $v"
-            uvx --python "$v" pytest tests -v \
-              || { echo "::error::suite failed on python $v"; fail=1; }
+            cat "$LOGDIR/$v.log"
+            [ "$rc" -eq 0 ] || { echo "::error::suite failed on python $v"; fail=1; }
             echo "::endgroup::"
           done
           exit $fail
