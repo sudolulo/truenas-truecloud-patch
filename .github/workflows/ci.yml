@@ -65,7 +65,7 @@ jobs:
       # Pinned for the same reason ruff is pinned below: an unpinned uv means any
       # upstream release can turn main red with no code change here.
       - name: cache uv
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cache/uv
