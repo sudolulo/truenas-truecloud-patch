@@ -176,7 +176,7 @@ def main(argv):
     #     the one that finally matters.
     #
     # Conflating them meant an unchanged FINGERPRINT froze the BODY. The fingerprint
-    # deliberately ignores everything that moves on its own -- healthy rows, the
+    # deliberately ignores everything that moves on its own -- healthy rows,
     # point releases, how a row is LABELLED -- so none of
     # that could ever reach the report. Relabelling master `27-dev` (it is not the
     # next release; a red row there was reading as "the version you are about to
