@@ -230,7 +230,12 @@ fi
 # ── Work out where we are and where we are going ──────────────────────────────
 
 echo "Fetching ..."
-git fetch --quiet --tags --prune origin
+# --force: the project's history was rewritten once, which moved published tags.
+# Without it git rejects every moved tag, and under --quiet does not say why.
+if ! git fetch --quiet --tags --force --prune origin; then
+    echo "ERROR: could not fetch from $(git remote get-url origin). Nothing was changed." >&2
+    exit 1
+fi
 
 _current="$(git rev-parse HEAD)"
 _current_desc="$(git describe --tags --always 2>/dev/null || echo "$_current")"

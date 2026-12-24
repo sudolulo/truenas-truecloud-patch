@@ -116,6 +116,18 @@ If a module shows `[FAIL]`:
 
 ## Troubleshooting
 
+### update.sh stops after "Fetching ..."
+
+Versions before v0.10.0 exit there without an error if your clone predates the
+rewrite of this project's history: git refuses to replace the old tags. Nothing was
+changed. Refresh the tags once, then update as usual:
+
+```bash
+cd /mnt/tank/truenas-truecloud-patch
+sudo git fetch --tags --force origin
+sudo bash update.sh
+```
+
 **Backups fail with `NotImplementedError` after a reboot**
 
 The traceback ends in `rclone/base.py` → `raise NotImplementedError` and

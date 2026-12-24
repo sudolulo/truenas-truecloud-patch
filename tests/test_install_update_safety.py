@@ -198,6 +198,27 @@ def test_update_refuses_before_checkout_while_a_backup_runs(deployment):
     assert git(repo, 'rev-parse', 'HEAD') == target
 
 
+def test_update_follows_a_tag_that_moved_upstream(deployment, tmp_path):
+    repo, _, _, prior, target = deployment
+    upstream = tmp_path / 'upstream'
+    git(tmp_path, 'clone', '-q', str(repo), str(upstream))
+    git(upstream, 'tag', 'v0.1.0', target)
+    git(repo, 'tag', 'v0.1.0', prior)
+    git(repo, 'remote', 'set-url', 'origin', str(upstream))
+    result = update(deployment, '--yes')
+    assert result.returncode == 0, result.stderr
+    assert git(repo, 'rev-parse', 'HEAD') == target
+
+
+def test_update_reports_a_failed_fetch(deployment, tmp_path):
+    repo, _, _, prior, _ = deployment
+    git(repo, 'remote', 'set-url', 'origin', str(tmp_path / 'missing'))
+    result = update(deployment, '--yes')
+    assert result.returncode != 0
+    assert 'Nothing was changed' in result.stderr
+    assert git(repo, 'rev-parse', 'HEAD') == prior
+
+
 def test_update_works_on_a_checkout_owned_by_another_user(deployment):
     repo, _, env, _, target = deployment
     # git's own test hook for "someone else owns this repository". --rollback does not
