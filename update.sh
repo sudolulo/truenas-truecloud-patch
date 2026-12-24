@@ -19,7 +19,7 @@
 
 set -euo pipefail
 
-VERSION="0.9.0"
+VERSION="0.10.0"
 
 PATCH_DIR="$(cd "$(dirname "$0")" && pwd)"
 _PREV_FILE="$PATCH_DIR/.update_previous"

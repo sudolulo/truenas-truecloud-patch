@@ -6,7 +6,7 @@ is deliberate: see [Releasing](docs/releasing.md). Twelve releases were cut on
 live, every one of those interrupts every user. An alert people learn to ignore is
 worse than no alert, because one day it carries a security fix.
 
-## Unreleased
+## v0.10.0 — 2026-12-24
 ### Added
 
 - **One-command install.** `install.sh` can be piped from curl: it finds your pools, downloads the newest release onto one (`--pool` picks it) and installs it. It then reports whether the patch loaded.
