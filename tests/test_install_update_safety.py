@@ -361,3 +361,69 @@ class TestInstallDoesNotDirtyTheCheckout:
             "so installing dirties the checkout and update.sh then refuses to run:\n  "
             + "\n  ".join(not_exec)
         )
+
+
+@pytest.fixture
+def installed(tmp_path):
+    """A whole checkout with stubbed system commands; `log` records what ran."""
+    repo, bin_dir, log = tmp_path / 'repo', tmp_path / 'bin', tmp_path / 'log'
+    (repo / 'patch').mkdir(parents=True)
+    bin_dir.mkdir()
+    for name in ('uninstall.sh', 'recover.sh', 'patch/active_jobs.sh', 'patch/nested_tasks.sh'):
+        shutil.copy(ROOT / name, repo / name)
+    (repo / 'patch/truecloud_nested.py').write_text(
+        'import sys\nif sys.argv[1] == "nested-tasks": print("  task 5: /mnt/tank")\n')
+    (repo / 'patch/mw_patch.py').write_text('import os, sys; sys.exit(int(os.environ.get("REVERT_RC", 0)))\n')
+    (repo / 'nested_snapshots_enabled').touch()
+    for name, body in {
+        'id': 'echo 0', 'mount': 'true', 'find': 'true',
+        'systemctl': f'echo "systemctl $@" >> {log}',
+        'midclt': f'echo "midclt $@" >> {log}\n'
+                  'case "$2" in *.delete) exit 1;; initshutdownscript.query)\n'
+                  """echo '[{"id": 7, "comment": "TrueCloud provider patch (S3/B2)"}]';;\n"""
+                  "*) echo '[]';; esac",
+    }.items():
+        executable(bin_dir / name, f'#!/bin/sh\n{body}\n')
+
+    def script(name, *args, **env):
+        log.write_text('')
+        result = run(['bash', name, *args], repo,
+                     dict(os.environ, PATH=f'{bin_dir}:{os.environ["PATH"]}', **env))
+        return result, log.read_text()
+    return repo, script
+
+
+def test_uninstall_refuses_while_a_task_needs_nested_snapshots(installed):
+    _, script = installed
+    result, log = script('uninstall.sh')
+    assert result.returncode == 1
+    assert 'task 5: /mnt/tank' in result.stderr
+    assert 'delete' not in log and 'restart' not in log
+
+
+def test_uninstall_reports_and_disables_a_boot_hook_it_cannot_remove(installed):
+    repo, script = installed
+    result, log = script('uninstall.sh', '--force')
+    assert result.returncode == 1
+    assert 'boot hook may still be registered' in result.stderr
+    assert (repo / 'disabled').exists()
+    assert 'restart middlewared' in log
+
+
+def test_recover_does_not_restart_onto_files_it_could_not_unpatch(installed):
+    _, script = installed
+    result, log = script('recover.sh', REVERT_RC='1')
+    assert result.returncode == 1
+    assert 'restart middlewared' not in log
+    result, log = script('recover.sh')
+    assert result.returncode == 0
+    assert 'restart middlewared' in log and 'task 5: /mnt/tank' in result.stdout
+
+
+def test_update_finishes_an_interrupted_install(deployment):
+    repo, _, _, prior, _ = deployment
+    assert update(deployment, '--to', prior, '--yes').returncode == 0
+    assert (repo / 'installed.log').read_text() == 'installed\n'
+    (repo / '.installed_revision').write_text(prior + '\n')
+    assert update(deployment, '--to', prior, '--yes').returncode == 0
+    assert (repo / 'installed.log').read_text() == 'installed\n'

@@ -14,15 +14,18 @@ bash /mnt/tank/truenas-truecloud-patch/recover.sh
 ```
 
 Replace the path with your clone location. This creates a kill-switch file
-(`disabled`) in the repo root, unmounts the overlay so the original files are
-visible immediately, then restarts middlewared. No reboot required.
+(`disabled`) in the repo root, removes the patched files from the running system,
+then restarts middlewared. No reboot is needed unless the script says so.
 
 If you cannot run a script and only have a bare shell prompt:
 
 ```bash
 touch /mnt/tank/truenas-truecloud-patch/disabled
-systemctl restart middlewared
+reboot
 ```
+
+The reboot matters: the file only stops the patch being applied at boot, and the
+patched files stay in place until then.
 
 If you don't remember where you cloned the repo (midclt won't work while middlewared is
 down), find the path two ways:
@@ -40,8 +43,8 @@ The `script` column shows the full path to `patch/apply.sh`; your clone root is 
 level up (strip `/patch/apply.sh` from the end). Then run the `touch` command above
 with that path.
 
-If middlewared **still** won't start after the kill switch is set, the problem
-is unrelated to this patch. Check:
+If middlewared **still** won't start after `recover.sh` succeeds, or after that reboot,
+the problem is unrelated to this patch. Check:
 
 ```bash
 journalctl -u middlewared -n 50

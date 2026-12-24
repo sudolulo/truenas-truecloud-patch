@@ -71,7 +71,9 @@ the major release after those.
 <!-- END COMPAT MATRIX -->
 
 If a TrueNAS update breaks part of the patch, that part turns itself off and TrueNAS
-runs without it. Tasks that need it will fail until a fixed release is out.
+runs without it. B2 and S3 tasks then fail until a fixed release is out. Tasks using
+nested-dataset snapshots do **not** fail: they silently leave out child datasets.
+TrueNAS shows a critical alert naming them; disable them until you have updated.
 
 ## Good to know
 

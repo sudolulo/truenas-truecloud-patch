@@ -350,8 +350,8 @@ fi
 
 if [ "$_tc_compat_nested" != "ok" ] && [ "$_nested_needed" = "1" ]; then
     echo "WARNING: truecloud-patch's nested-snapshot module is incompatible or unverified ($_tc_compat_nested) on"
-    echo "WARNING:   this TrueNAS version and will NOT be applied. Backups still"
-    echo "WARNING:   run; datasets nested under the target are not included."
+    echo "WARNING:   this TrueNAS version and will NOT be applied. Tasks that need it"
+    echo "WARNING:   still report success but MISS child datasets. Disable them."
     echo "WARNING:   Details: $_TC_COMPAT_JSON"
     _nested_needed=0
     _tc_incompatible=1

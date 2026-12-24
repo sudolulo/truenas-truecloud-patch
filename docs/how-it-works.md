@@ -26,7 +26,7 @@ not affected.
 
 | Module | What changes | Technique |
 |---|---|---|
-| **providers** | `B2RcloneRemote` gains `get_restic_config()` — skipped automatically if TrueNAS already provides one on the class. `restic.py` URL builder is fixed: strips the stray leading slash and converts the slash separator to a colon (`b2:bucket:path`), which is the format restic 0.16.x expects. URL wrapper is a no-op if the URL is already correctly formed. | File patch applied inside the overlayfs upper layer |
+| **providers** | `B2RcloneRemote` gains `get_restic_config()`. `restic.py` URL builder is fixed: strips the stray leading slash and converts the slash separator to a colon (`b2:bucket:path`), which is the format restic 0.16.x expects. URL wrapper is a no-op if the URL is already correctly formed. | File patch applied inside the overlayfs upper layer |
 | **providers** (UI) | The Angular bundle's `filterByProviders` binding is widened from `["STORJ_IX"]` to `["STORJ_IX","S3","B2"]` | In-place text replacement in the compiled JS chunk; original is backed up before patching |
 | **nested** (opt-in) | `_truecloud_nested.py` is installed into `plugins/cloud/`, and `plugins/cloud/{snapshot,crud}.py` + `plugins/cloud_backup/sync.py` are patched so `snapshot = true` works on a dataset that has child datasets. See [below](nested-snapshots.md). | New module + file patches inside the overlayfs upper layer |
 
@@ -95,7 +95,8 @@ Two different things must survive two different events:
    where boot has settled and every such remount is behind it, re-mounting the
    overlay if it was torn off (same upper layer, so files patched in step 3
    reappear intact), then verifies the patch is really on the live path, restarts,
-   and verifies again — retrying once if it was lost in between.
+   and checks again. If the overlay was detached in between, it is mounted again for
+   the next restart; middlewared is never restarted twice.
 
    This is the failure that made it necessary: on 2026-08-19 the overlay was
    mounted at 16:41:56 and a sysext refresh unmerged and remerged `/usr` four
@@ -107,11 +108,13 @@ Two different things must survive two different events:
 
 What you will observe: one middlewared restart shortly after every boot (a
 brief web UI/API blip; running services are unaffected). Between steps 3
-and 5 there is a short window — typically well under a minute — where the UI
-already shows S3/B2 (the JS bundle is read from disk per request) but the
-backend is still stock. A backup job that fires inside that window fails once
-with `NotImplementedError` and succeeds on its next run; see
-[Troubleshooting](recovery.md) if it persists beyond boot. If the backend is
+and 5 there is a window, usually a few minutes, where the UI already shows S3/B2
+(the JS bundle is read from disk per request) but the backend is still stock. It lasts
+until boot has settled, plus up to 30 minutes if a backup or app job is running and
+nested snapshots are off. A B2 job that starts inside that window fails once and
+succeeds on its next run. An S3 or Storj task that snapshots nested datasets does not
+fail: that one run leaves out child datasets, so avoid scheduling it right after a
+planned reboot. See [Troubleshooting](recovery.md) if it persists beyond boot. If the backend is
 still stock an hour after boot, middlewared raises the "installed but NOT
 loaded" alert rather than leaving you to notice via a failed backup.
 
@@ -125,7 +128,7 @@ explicit restarts instead, which is why a manual re-apply must be followed by
 
 ## Alerts
 
-`patch/alert_source.py` adds two alerts to the TrueNAS bell. It is one new file in the
+`patch/alert_source.py` adds three alerts to the TrueNAS bell. It is one new file in the
 overlay, uses TrueNAS's own alert schedule and never writes to the clone.
 
 - **Update available**, checked daily. Documentation-only releases and release
@@ -135,6 +138,8 @@ overlay, uses TrueNAS's own alert schedule and never writes to the clone.
 - **Installed but NOT loaded**, checked hourly, CRITICAL. The running middlewared has
   the stock modules, so B2/S3 backups will fail. `install.sh` fixes it. It cannot be
   turned off separately, but stays quiet when the kill switch is set.
+- **Backups are missing child datasets**, checked hourly, CRITICAL. Nested-dataset
+  snapshots are enabled but not loaded. It names the tasks to disable.
 
 There is no auto-update: this patches system internals as root, and a bad release would
 take effect at the next boot with nobody watching. v0.0.4 had such a bug and took every
@@ -197,9 +202,9 @@ python3 /mnt/tank/truenas-truecloud-patch/patch/create_task.py verify
 |---|---|
 | `[OK] providers`, `[OK]`/`[SKIP] nested_snapshots` | Fine. Nothing to do. |
 | `WARNING: … pattern not found` (UI) | The Angular bundle changed. The UI dropdown reverts to Storj-only, but **backups keep working** — create tasks with `create_task.py` meanwhile, and [open an issue](https://github.com/sudolulo/truenas-truecloud-patch/issues) with your TrueNAS version. |
-| `WARNING: truecloud-patch is NOT COMPATIBLE with this TrueNAS version` | This TrueNAS changed middleware underneath the patch, and the named module was **deliberately not applied** — see `incompatible.json` for exactly which assumption broke. TrueNAS is left stock, so nothing is half-patched. Check [TrueNAS compatibility](../README.md#truenas-compatibility), then `bash update.sh` once a release supports your version; it re-applies itself on the next boot. This is **not** the kill switch and needs no manual reset. |
+| `WARNING: … incompatible or unverified` | This TrueNAS changed middleware underneath the patch, and the named module was **deliberately not applied** — see `incompatible.json` for exactly which assumption broke. TrueNAS is left stock, so nothing is half-patched. Check [TrueNAS compatibility](../README.md#truenas-compatibility), then `bash update.sh` once a release supports your version; it re-applies itself on the next boot. This is **not** the kill switch and needs no manual reset. |
 | `[FAIL] providers` | **Your B2/S3 backups will not run.** middlewared is fine, but the credential/URL handling is gone. Open an issue with your version. |
-| `[FAIL] nested_snapshots` | The stock guard is back, so tasks with `snapshot = true` on a nested dataset will fail validation. Turn the option off on those tasks until it's fixed. |
+| `[FAIL] nested_snapshots` | **Existing tasks with `snapshot = true` on nested datasets still report success but leave out every child dataset**, and `keep_last` then expires the complete backups. TrueNAS checks nesting only when a task is saved. A critical alert names the affected tasks; disable them until it's fixed. |
 
 "Fail-safe" means *the box stays up* — not that your backups keep running. A
 `[FAIL] providers` is a broken backup, so check the log rather than assume.

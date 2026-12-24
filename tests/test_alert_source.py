@@ -104,7 +104,7 @@ class TestAlertClassNaming:
         src = source()
         placeholders = set(re.findall(r"%\((\w+)\)s", src))
         # These are the keys built in _check().
-        assert placeholders <= {"current", "latest", "summary", "dir"}
+        assert placeholders <= {"current", "latest", "summary", "dir", "tasks"}
 
 
 class TestNoSysPathMutation:

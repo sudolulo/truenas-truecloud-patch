@@ -23,3 +23,5 @@ __pycache__/
 .venv/
 venv/
 /update_alerts_disabled
+# Commit install.sh last finished installing (read by update.sh)
+/.installed_revision

@@ -235,3 +235,40 @@ def test_alert_is_critical_and_names_the_recovery_command(alert_source):
     klass = alert_source.TrueCloudPatchNotLoadedAlertClass
     assert klass.level == "CRITICAL"
     assert "install.sh" in klass.text
+
+
+@pytest.mark.parametrize("loaded, detail, alerts", [
+    (False, "not applied: contract", True),
+    (True, "enabled", False),
+    (False, "superseded: native", False),
+])
+def test_nested_tasks_without_the_module_raise_an_alert(
+    alert_source, monkeypatch, tmp_path, loaded, detail, alerts
+):
+    (tmp_path / "nested_snapshots_enabled").touch()
+    (tmp_path / "hook_status.json").write_text(json.dumps(
+        {"patches": {"nested_snapshots": {"detail": detail}}}))
+    (tmp_path / "patch").mkdir()
+    with open(os.path.join(os.path.dirname(ALERT_SRC), "truecloud_nested.py")) as fh:
+        (tmp_path / "patch/truecloud_nested.py").write_text(
+            fh.read().replace('if __name__ == "__main__":', """
+def query_filesystems():
+    return [{"name": n, "properties": {"mountpoint": {"value": "/mnt/" + n}}}
+            for n in ("tank", "tank/apps", "tank/flat")]
+
+if __name__ == "__main__":"""))
+    def create_snapshot():
+        pass
+    create_snapshot._truecloud_patched = loaded
+    monkeypatch.setitem(sys.modules, "middlewared.plugins.cloud.snapshot",
+                        types.SimpleNamespace(create_snapshot=create_snapshot))
+    source = alert_source.TrueCloudPatchNestedAlertSource()
+    source.middleware = types.SimpleNamespace(call_sync=lambda method: [
+        {"id": 1, "path": "/mnt/tank", "snapshot": True},
+        {"id": 2, "path": "/mnt/tank/flat", "snapshot": True},
+        {"id": 3, "path": "/mnt/tank", "snapshot": False},
+    ])
+    alert = source._check()
+    assert (alert is not None) is alerts
+    if alerts:
+        assert alert.args["tasks"] == "1 (/mnt/tank)"

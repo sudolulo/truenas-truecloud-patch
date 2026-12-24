@@ -8,10 +8,6 @@ worse than no alert, because one day it carries a security fix.
 
 ## Unreleased
 
-### Docs
-
-- Shorter README. Alert details moved to [How it works](docs/how-it-works.md#alerts), and the compatibility table lost its always-empty hardware column; real-system tests are listed in [verification](docs/verification.md).
-
 ## v0.10.0 — 2026-12-24
 ### Added
 
@@ -27,6 +23,12 @@ worse than no alert, because one day it carries a security fix.
 - **`update.sh` no longer stops silently after "Fetching ...".** Published tags moved when this project's history was rewritten, and git refuses to replace them. A box already stuck needs one command first; see [Troubleshooting](docs/recovery.md#updatesh-stops-after-fetching). Other fetch failures now print an error.
 - The credential dropdown patch accepts minified names containing `$`.
 - `tools/compat.py` retries failed downloads before reporting a release as `unknown`.
+- **Nested tasks no longer lose child datasets unnoticed when nested support goes away.** Such tasks kept reporting success without the child data while old complete backups expired. `uninstall.sh` and `--disable-nested-snapshots` now refuse and name the tasks, and a critical alert covers a TrueNAS update that stops the module loading.
+- `recover.sh` removes patched files even when an overlay cannot be unmounted, and no longer claims success if it could not.
+- `uninstall.sh` reports a boot hook it could not remove, and disables it, instead of claiming a complete uninstall.
+- `update.sh` finishes an update whose install step was interrupted, instead of saying it is already up to date.
+- The restart after boot waits up to 30 minutes for running backup and app jobs, unless nested snapshots are on.
+- The running-job check covers rsync and Docker jobs, and stops when middlewared does not answer.
 
 ### Changed
 
@@ -37,6 +39,7 @@ worse than no alert, because one day it carries a security fix.
 
 ### Docs
 
+- Shorter README. Alert details moved to [How it works](docs/how-it-works.md#alerts), and the compatibility table lost its always-empty hardware column; real-system tests are listed in [verification](docs/verification.md).
 - Removed the closed audit ledger (all findings fixed in v0.9.0) and the AI-assistance note in the releasing guide (it lives in NOTICE).
 
 ## v0.9.0 — 2026-11-30

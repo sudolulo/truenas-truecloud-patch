@@ -8,6 +8,19 @@ VERSION="0.10.0"
 PATCH_DIR="$(cd "$(dirname "$0")" && pwd)"
 _HOOK_COMMENT='TrueCloud provider patch (S3/B2)'
 
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --force) export TRUECLOUD_FORCE=1 ;;
+        -h|--help)
+            echo "Usage: sudo bash uninstall.sh [--force]"
+            echo "  --force  uninstall even if a job is running (kills it) or a task"
+            echo "           still needs nested-dataset snapshots"
+            exit 0 ;;
+        *) echo "ERROR: unknown option: $1 (see --help)" >&2; exit 1 ;;
+    esac
+    shift
+done
+
 echo "=== TrueNAS TrueCloud Provider Patch v${VERSION} — Uninstall ==="
 echo ""
 
@@ -21,30 +34,38 @@ if ! command -v midclt &>/dev/null; then
     exit 1
 fi
 
-[ "${1:-}" = "--force" ] && export TRUECLOUD_FORCE=1
 bash "$PATCH_DIR/patch/active_jobs.sh" || exit 1
+if [ -f "$PATCH_DIR/nested_snapshots_enabled" ]; then
+    bash "$PATCH_DIR/patch/nested_tasks.sh" || exit 1
+fi
 
 # ── Remove PREINIT hook ───────────────────────────────────────────────────────
 
 echo "Removing PREINIT boot hook ..."
 
-IDS=$(midclt call initshutdownscript.query '[]' | \
+_hook_failed=0
+if ! IDS=$(midclt call initshutdownscript.query '[]' | \
     python3 -c "
 import sys, json
 for s in json.load(sys.stdin):
     if s.get('comment') == '$_HOOK_COMMENT':
         print(s['id'])
-" 2>/dev/null || true)
+" 2>/dev/null); then
+    echo "  WARNING: could not ask middlewared for the boot hook."
+    _hook_failed=1
+    IDS=""
+fi
 
 if [ -n "$IDS" ]; then
     for id in $IDS; do
         if midclt call initshutdownscript.delete "$id" > /dev/null; then
             echo "  Removed initshutdownscript id=$id"
         else
-            echo "  WARNING: could not delete id=$id (already gone?)"
+            echo "  WARNING: could not delete id=$id"
+            _hook_failed=1
         fi
     done
-else
+elif [ "$_hook_failed" -eq 0 ]; then
     echo "  No entry found (already removed or never installed)."
 fi
 echo ""
@@ -81,7 +102,7 @@ _ov_found=0
 for _tag in mw ui; do
     if mount | grep -F "truecloud-${_tag} on " >/dev/null; then
         _ov_mnt=$(mount | grep "truecloud-${_tag} on " | awk '{print $3}' | head -1)
-        if umount "$_ov_mnt" 2>/dev/null; then
+        if umount "$_ov_mnt" 2>/dev/null || umount -l "$_ov_mnt" 2>/dev/null; then
             echo "  Unmounted: $_ov_mnt"
         else
             echo "  WARNING: Could not unmount overlay on $_ov_mnt"
@@ -131,8 +152,13 @@ fi
 # Runtime breadcrumb recorded by apply.sh for wait_restart.sh. Harmless, but a
 # stale path left in an uninstalled tree is exactly the sort of thing that reads
 # as state later.
-rm -f "$PATCH_DIR/.mw_dir"
+rm -f "$PATCH_DIR/.mw_dir" "$PATCH_DIR/.installed_revision"
 echo ""
+
+if [ "$_hook_failed" -eq 1 ]; then
+    # apply.sh does nothing while this file exists, so the hook is harmless.
+    touch "$PATCH_DIR/disabled"
+fi
 
 if [ "$_restore_failed" -eq 1 ]; then
     echo ""
@@ -149,6 +175,11 @@ systemctl reset-failed truecloud-mw-restart.service 2>/dev/null || true
 echo "Restarting middlewared ..."
 if systemctl restart middlewared; then
     echo ""
+    if [ "$_hook_failed" -eq 1 ]; then
+        echo "ERROR: the patch is off, but its boot hook may still be registered." >&2
+        echo "  Keep $PATCH_DIR and run uninstall.sh again to finish." >&2
+        exit 1
+    fi
     echo "Uninstall complete. Refresh your browser to see the restored UI."
 else
     echo ""
