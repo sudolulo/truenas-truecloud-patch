@@ -18,6 +18,7 @@ worse than no alert, because one day it carries a security fix.
 - **The update alert and `update.sh` work when the clone belongs to a login user.** git refuses a repository owned by someone else, and both run as root, so the alert failed without a word. It now logs a warning if it cannot check.
 - **Installing, updating or uninstalling no longer kills a running backup.** The scripts stop before changing anything if a backup, sync, replication, app or update job is active; `--force` overrides.
 - `install.sh` refuses to run from the boot pool or `/tmp`, where the patch would disappear on the next TrueNAS upgrade or reboot.
+- **`update.sh` no longer stops silently after "Fetching ...".** Published tags moved when this project's history was rewritten, and git refuses to replace them. A box already stuck needs one command first; see [Troubleshooting](docs/recovery.md#updatesh-stops-after-fetching). Other fetch failures now print an error.
 - The credential dropdown patch accepts minified names containing `$`.
 - `tools/compat.py` retries failed downloads before reporting a release as `unknown`.
 

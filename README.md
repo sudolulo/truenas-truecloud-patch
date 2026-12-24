@@ -162,6 +162,9 @@ sudo bash update.sh --check      # what would change?
 sudo bash update.sh --rollback   # back to the previous version
 ```
 
+If it stops after "Fetching ..." with no error, see
+[Troubleshooting](docs/recovery.md#updatesh-stops-after-fetching).
+
 `update.sh` refuses to run on a dirty checkout or while a backup is running, pins you to a release tag, and keeps
 the previous revision so a rollback is one command. **There is no auto-update**: this
 patches system internals as root, and a bad commit reaching your box unattended would
