@@ -43,7 +43,8 @@ _any=0
 for _tag in mw ui; do
     if mount | grep -qF "truecloud-${_tag} on "; then
         _mnt=$(mount | grep "truecloud-${_tag} on " | awk '{print $3}' | head -1)
-        if umount "$_mnt" 2>/dev/null; then
+        # -l: a running middlewared keeps files open here, which blocks a plain umount.
+        if umount "$_mnt" 2>/dev/null || umount -l "$_mnt" 2>/dev/null; then
             echo "  Unmounted: $_mnt"
             _any=1
         else
@@ -52,6 +53,10 @@ for _tag in mw ui; do
     fi
 done
 [ "$_any" -eq 0 ] && echo "  No overlays active."
+
+# Whatever is still patched on the live path must go before the restart loads it.
+_still_patched=0
+python3 "$PATCH_DIR/patch/mw_patch.py" revert-all || _still_patched=1
 
 # Nested-snapshot staging trees are bind mounts that PIN their ZFS snapshots, so
 # leaving them mounted blocks those snapshots from ever being destroyed. The
@@ -65,6 +70,13 @@ python3 "$PATCH_DIR/patch/truecloud_nested.py" cleanup || true
 systemctl stop truecloud-mw-restart.service 2>/dev/null
 systemctl reset-failed truecloud-mw-restart.service 2>/dev/null
 
+if [ "$_still_patched" -eq 1 ]; then
+    echo "" >&2
+    echo "ERROR: could not remove the patched files from the running system." >&2
+    echo "  The kill switch is set, so a reboot starts TrueNAS without the patch." >&2
+    exit 1
+fi
+
 echo "Restarting middlewared ..."
 if systemctl restart middlewared; then
     echo ""
@@ -77,6 +89,15 @@ else
     echo "Check the system log for details:"
     echo "  journalctl -u middlewared -n 50"
     exit 1
+fi
+if [ -f "$PATCH_DIR/nested_snapshots_enabled" ]; then
+    echo ""
+    echo "WARNING: TrueCloud tasks that snapshot nested datasets now report success but"
+    echo "  leave out every child dataset, and old complete backups expire."
+    echo "  Disable those tasks until the patch is back:"
+    midclt call cloud_backup.query 2>/dev/null |
+        python3 "$PATCH_DIR/patch/truecloud_nested.py" nested-tasks 2>/dev/null ||
+        echo "  (could not list them; check every task with \"Take Snapshot\" on)"
 fi
 echo ""
 echo "To re-enable the patch once you have investigated:"

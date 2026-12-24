@@ -201,6 +201,59 @@ class TrueCloudPatchNotLoadedAlertSource(ThreadedAlertSource):
                 (layout_id is None or getattr(b2, '_truecloud_patched', False)))
 
 
+class TrueCloudPatchNestedAlertClass(AlertClass):
+    category = AlertCategory.SYSTEM
+    level = AlertLevel.CRITICAL
+    title = "TrueCloud backups are missing child datasets"
+    text = (
+        "Nested-dataset snapshot support is enabled but not loaded, so these TrueCloud "
+        "tasks report success without backing up child datasets, and old complete "
+        "backups expire: %(tasks)s. Disable these tasks now, then run:  "
+        "bash %(dir)s/update.sh"
+    )
+
+
+class TrueCloudPatchNestedAlertSource(ThreadedAlertSource):
+    """Stock validates nesting when a task is saved, not when it runs, so a task
+    saved with this module keeps succeeding without it -- minus the child datasets."""
+
+    schedule = IntervalSchedule(datetime.timedelta(hours=1))
+    run_on_backup_node = False
+
+    def check_sync(self):
+        try:
+            return self._check()
+        except Exception:
+            logger.warning("truecloud-patch: nested-snapshot check failed", exc_info=True)
+            return None
+
+    def _check(self):
+        if not os.path.exists(os.path.join(PATCH_DIR, "nested_snapshots_enabled")):
+            return None
+        with open(os.path.join(PATCH_DIR, "hook_status.json"), encoding="utf-8") as fh:
+            nested = json.load(fh)["patches"]["nested_snapshots"]
+        if nested.get("detail", "").startswith("superseded"):
+            return None  # TrueNAS does it natively
+
+        snapshot = importlib.import_module("middlewared.plugins.cloud.snapshot")
+        if getattr(snapshot.create_snapshot, "_truecloud_patched", False):
+            return None
+
+        spec = importlib.util.spec_from_file_location(
+            "_tc_nested_check", os.path.join(PATCH_DIR, "patch", "truecloud_nested.py"))
+        helper = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(helper)
+        tasks = helper.nested_snapshot_tasks(
+            self.middleware.call_sync("cloud_backup.query"), helper.query_filesystems())
+        if not tasks:
+            return None
+        return Alert(
+            TrueCloudPatchNestedAlertClass,
+            {"dir": PATCH_DIR, "tasks": ", ".join(f"{i} ({p})" for i, p in tasks)},
+            key=None,
+        )
+
+
 class TrueCloudPatchUpdateAlertSource(ThreadedAlertSource):
     schedule = IntervalSchedule(datetime.timedelta(hours=24))
     run_on_backup_node = False

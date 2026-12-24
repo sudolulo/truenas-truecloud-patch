@@ -15,6 +15,13 @@ bash install.sh --disable-nested-snapshots
 With neither flag `install.sh` leaves the setting alone, so `git pull && bash
 install.sh` won't flip it. The providers module is unaffected either way.
 
+**Before turning it off or uninstalling**, turn off **Take Snapshot** on tasks that cover
+child datasets. TrueNAS checks nesting only when a task is saved, so without this module
+those tasks keep reporting success while leaving out every child dataset, and old
+complete backups expire. `install.sh` and `uninstall.sh` refuse and name the tasks;
+`--force` overrides. If a TrueNAS update stops the module loading, a critical alert
+names them instead.
+
 Validated end to end on a live 252-dataset pool: an unattended scheduled backup
 of `/mnt/Tap` built a 173-mount staging tree, completed in **18m14s**, and left
 **zero** orphaned snapshots and **zero** stale mounts behind. The same backup
@@ -195,8 +202,8 @@ listing means the child datasets were not staged; disable the feature and open a
 issue.
 
 ```bash
-# 3. No snapshots may be left behind after a run.
-zfs list -t snapshot -r <pool> | grep -c cloud_backup-   # expect 0 between runs
+# 3. At most a few recently read snapshots may remain; the next run removes them.
+zfs list -t snapshot -r <pool> | grep -c cloud_backup-   # must not grow run over run
 
 # 4. No staging mounts may be left behind.
 mount | grep truecloud-nested                            # expect no output

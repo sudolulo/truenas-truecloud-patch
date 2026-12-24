@@ -1598,6 +1598,26 @@ def cleanup_task(middleware, task_name, logger=None, list_snapshots=None):
 # ── offline cleanup (uninstall.sh / recover.sh) ───────────────────────────────
 
 
+def nested_snapshot_tasks(tasks, datasets):
+    """The TrueCloud tasks that are only complete while this module is loaded.
+
+    Stock checks for child datasets when a task is SAVED, not when it runs. Without
+    this module such a task still succeeds, but uploads none of the child datasets,
+    and `forget --keep-last` then expires the complete restore points one by one.
+    """
+    found = []
+    for task in tasks:
+        get = task.get if isinstance(task, dict) else lambda key, t=task: getattr(t, key, None)
+        path = get("path") or ""
+        if not get("snapshot") or not path.startswith("/mnt/"):
+            continue
+        if any((ds["properties"]["mountpoint"]["value"] + "/").startswith(path.rstrip("/") + "/")
+               and ds["properties"]["mountpoint"]["value"] != path.rstrip("/")
+               for ds in datasets):
+            found.append((get("id"), path))
+    return found
+
+
 def cleanup_all(base=None, runner=None, mounts_file=None,
                 glob_fn=None, read_sidecar=_read_sidecar):
     """Tear down every staging tree. Used by uninstall.sh and recover.sh.
@@ -1672,5 +1692,10 @@ if __name__ == "__main__":
         for _line in _lines:
             print(_line)
         sys.exit(1 if _errors else 0)
-    print("usage: truecloud_nested.py cleanup", file=sys.stderr)
+    if len(sys.argv) > 1 and sys.argv[1] == "nested-tasks":
+        # stdin: `midclt call cloud_backup.query`
+        for _id, _path in nested_snapshot_tasks(json.load(sys.stdin), query_filesystems()):
+            print(f"  task {_id}: {_path}")
+        sys.exit(0)
+    print("usage: truecloud_nested.py cleanup | nested-tasks", file=sys.stderr)
     sys.exit(2)

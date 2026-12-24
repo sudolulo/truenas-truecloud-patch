@@ -99,6 +99,16 @@ done
 #    queryable state (smb.configure and friends). Bounded insurance.
 sleep 30
 
+# Do not kill a backup or app job that started meanwhile. Bounded: B2 tasks fail
+# until this restart happens. 180 x 10 s = 30 minutes. Not with nested snapshots on:
+# until the restart, a nested task would "succeed" without its child datasets, so
+# stopping it is the safe outcome.
+for _ in $(seq 1 180); do
+    [ -f "$PATCH_DIR/nested_snapshots_enabled" ] && break
+    bash "$PATCH_DIR/patch/active_jobs.sh" > /dev/null 2>&1 && break
+    sleep 10
+done
+
 # 4. Re-apply pass. Boot has settled, so every sysext merge and docker nvidia
 #    configuration that could bury our overlay is behind us. Re-running
 #    apply.sh is cheap and idempotent: it re-mounts the overlay if it was

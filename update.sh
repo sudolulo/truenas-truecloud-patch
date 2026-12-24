@@ -23,6 +23,9 @@ VERSION="0.10.0"
 
 PATCH_DIR="$(cd "$(dirname "$0")" && pwd)"
 _PREV_FILE="$PATCH_DIR/.update_previous"
+# Written by install.sh when it finishes. Missing or different means the checkout
+# moved but that version was never applied.
+_INSTALLED_FILE="$PATCH_DIR/.installed_revision"
 
 _target=""
 _use_main=0
@@ -219,6 +222,7 @@ if [ "$_rollback" -eq 1 ]; then
         exit 0
     fi
     _abort_if_busy
+    rm -f "$_INSTALLED_FILE"
     echo "Rolling back to $_prev ..."
     git checkout -q --detach "$_prev"
     echo "Reverted. Re-applying ..."
@@ -270,6 +274,13 @@ fi
 echo "  current: $_current_desc"
 echo "  target:  $_target ($(git rev-parse --short "$_target_sha"))"
 echo ""
+
+if [ "$_current" = "$_target_sha" ] && [ "$_check_only" -eq 0 ] &&
+       [ "$(cat "$_INSTALLED_FILE" 2>/dev/null)" != "$_current" ]; then
+    echo "This version is downloaded but was not fully installed. Installing it now ..."
+    echo ""
+    exec bash "$PATCH_DIR/install.sh"
+fi
 
 if [ "$_current" = "$_target_sha" ]; then
     echo "Already up to date. Nothing to do."
@@ -325,6 +336,7 @@ fi
 # ── Apply ─────────────────────────────────────────────────────────────────────
 
 _abort_if_busy
+rm -f "$_INSTALLED_FILE"
 echo "Checking out $_target ..."
 git checkout -q --detach "$_target_sha"
 

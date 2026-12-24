@@ -142,7 +142,10 @@ for p in json.load(sys.stdin):
     git -C "$target" checkout -q --detach "$tag"
     echo "Installing $tag ..."
     echo ""
-    exec bash "$target/install.sh" ${_forward[@]+"${_forward[@]}"} </dev/null
+    bash "$target/install.sh" ${_forward[@]+"${_forward[@]}"} </dev/null ||
+        _die "not finished. Once the problem above is fixed, run:
+  sudo bash $target/install.sh ${_forward[*]:-}"
+    exit 0
 }
 
 if [ -z "${BASH_SOURCE[0]:-}" ] || [ ! -f "$PATCH_DIR/patch/apply.sh" ]; then
@@ -225,6 +228,10 @@ fi
 
 if [ -f "$PATCH_DIR/patch/active_jobs.sh" ]; then
     bash "$PATCH_DIR/patch/active_jobs.sh" || exit 1
+fi
+
+if [ "$_nested_choice" = "off" ] && [ -f "$_NESTED_MARKER" ]; then
+    bash "$PATCH_DIR/patch/nested_tasks.sh" || exit 1
 fi
 
 # ── Set permissions ───────────────────────────────────────────────────────────
@@ -322,9 +329,6 @@ case "$_nested_choice" in
             echo "Nested-dataset snapshots: DISABLED."
             echo "  apply.sh will revert the patched middleware files and the stock"
             echo "  guard is restored when middlewared restarts (this script does that)."
-            echo "  Any task that already has snapshot=true on a nested dataset will"
-            echo "  fail validation on its next edit. Turn the option off on those"
-            echo "  tasks first, or re-run with --enable-nested-snapshots."
         else
             echo "Nested-dataset snapshots: already disabled."
         fi
@@ -406,6 +410,8 @@ if ! systemctl restart middlewared; then
 fi
 echo "Done."
 echo ""
+git -c safe.directory="$(cd "$PATCH_DIR" && pwd -P)" -C "$PATCH_DIR" rev-parse HEAD \
+    > "$PATCH_DIR/.installed_revision" 2>/dev/null || rm -f "$PATCH_DIR/.installed_revision"
 python3 "$PATCH_DIR/patch/create_task.py" verify ||
     echo "WARNING: verification did not pass; see docs/recovery.md."
 echo ""
