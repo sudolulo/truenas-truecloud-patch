@@ -116,7 +116,7 @@ If a module shows `[FAIL]`:
 
 ## Troubleshooting
 
-### update.sh stops after "Fetching ..."
+### update.sh stops after fetching
 
 Versions before v0.10.0 exit there without an error if your clone predates the
 rewrite of this project's history: git refuses to replace the old tags. Nothing was

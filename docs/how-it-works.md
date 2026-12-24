@@ -103,7 +103,7 @@ Two different things must survive two different events:
    backup failed for nineteen hours while `apply.log` said `OK` — because
    `apply.log` can only report what was written to disk, never what the restart
    imported. That second question is now asked from inside middlewared by an
-   hourly CRITICAL alert (see [Update alerts](../README.md#update-alerts)).
+   hourly CRITICAL alert (see [Alerts](#alerts)).
 
 What you will observe: one middlewared restart shortly after every boot (a
 brief web UI/API blip; running services are unaffected). Between steps 3
@@ -119,6 +119,26 @@ Manual runs of `bash patch/apply.sh` never trigger the restart — that only
 happens in boot context. `install.sh` and `recover.sh` perform their own
 explicit restarts instead, which is why a manual re-apply must be followed by
 `systemctl restart middlewared`.
+
+---
+
+
+## Alerts
+
+`patch/alert_source.py` adds two alerts to the TrueNAS bell. It is one new file in the
+overlay, uses TrueNAS's own alert schedule and never writes to the clone.
+
+- **Update available**, checked daily. Documentation-only releases and release
+  candidates raise nothing; a release with a `### Security` section raises a WARNING
+  instead of INFO. If the changelog cannot be read, it alerts anyway. Turn it off with
+  `install.sh --no-update-alerts` and back on with `--update-alerts`.
+- **Installed but NOT loaded**, checked hourly, CRITICAL. The running middlewared has
+  the stock modules, so B2/S3 backups will fail. `install.sh` fixes it. It cannot be
+  turned off separately, but stays quiet when the kill switch is set.
+
+There is no auto-update: this patches system internals as root, and a bad release would
+take effect at the next boot with nobody watching. v0.0.4 had such a bug and took every
+app on one box down.
 
 ---
 

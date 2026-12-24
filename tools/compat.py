@@ -1134,49 +1134,13 @@ def is_broken(r: dict) -> bool:
     return not r["ok"]
 
 
-#: Versions a human has actually run a backup on, with real data, on real hardware.
-#: This is NOT automatable and must never be inferred: everything else in this file
-#: is static analysis of iX's source, which proves the patch's assumptions hold --
-#: a strictly weaker claim than "a restore worked". Add a row only after doing it.
-HARDWARE_VERIFIED = {
-    "25.10.4": (
-        "v0.7.0: 3 live tasks — 191-dataset nested backup of /mnt/Tap, a "
-        "215-filesystem/2-zvol backup of /mnt/Tank/backups, and a non-nested one; "
-        "0 orphans, 0 leaked mounts, byte-identical restore; the collector also "
-        "reclaimed a real orphan the pool had been carrying"
-    ),
-    "26.0.0-BETA.1": (
-        "v0.7.0: 274-snapshot recursive backup of a 292-dataset pool; restored a "
-        "4-deep child dataset byte-identical; zvol-orphan case reproduced then closed"
-    ),
-}
-
 _LEGEND = """
-| verdict | meaning |
-| --- | --- |
-| **ok** | Every assumption the patch makes about middleware still holds. |
-| **BROKEN** | middleware changed underneath the patch. `apply.sh` **refuses to apply that module** on this version and leaves TrueNAS stock, so backups keep working — without the module's feature. |
-| **native** | TrueNAS does this itself now; the module would retire, which is not a failure. Reserved: no ref is reported native until a reviewed contract recognises a real native implementation. |
-| **unknown** | The source at that ref could not be fully read or resolved (network, rate limit, missing ref), or its structure is not one the patch recognises. Nothing is claimed either way: `apply.sh` refuses the module, and the generator refuses to publish a matrix containing it. |
-
-**Web UI** is the credential dropdown. If it is BROKEN the dropdown lists only Storj
-and tasks have to be created with `patch/create_task.py`; backups are unaffected. A
-dash means iX has not branched the UI for that release yet.
-
-"ok" means *the patch's assumptions hold*, checked automatically against iX's
-source. It does not mean a human ran a backup on it — that is the
-**Hardware-verified** column, which is filled in by hand and only by doing it.
-
-**`master` is not the next release.** iX branches each major off to its own
-`release/` line and master rolls straight on to the one after — so it is labelled
-with the major after the newest one in the table (for example `28-dev` once 27 has
-its own branch). A **BROKEN** master means iX has changed
-something that will reach users *a major release from now*, not in the version you
-are about to install. Read the numbered rows for that.
-
-A row like `25.10.5 _(unreleased)_` is the next maintenance release: branched by iX,
-not tagged yet, and the very next thing a 25.10.4 box gets. It is checked precisely
-because it is the one unshipped ref that reaches real users without warning.
+**ok** means the patch still fits that version's source code, checked daily. It does not
+mean a backup was run on it; see [what has been tested](docs/verification.md).
+**BROKEN** parts are turned off on that version. **unknown** could not be checked.
+**Web UI** is the credential dropdown; without it, create tasks from the
+[command line](docs/cli.md). _Unreleased_ rows are upcoming versions, and `master` is
+the major release after those.
 """
 
 
@@ -1249,8 +1213,8 @@ def dev_label(rows: list[dict]) -> str:
 def render_markdown(rows: list[dict]) -> str:
     """The matrix, for the README."""
     out = [
-        "| TrueNAS | B2/S3 providers | Nested snapshots | Web UI | Hardware-verified |",
-        "| --- | --- | --- | --- | --- |",
+        "| TrueNAS | B2/S3 providers | Nested snapshots | Web UI |",
+        "| --- | --- | --- | --- |",
     ]
     dev = dev_label(rows)
     for row in rows:
@@ -1275,9 +1239,7 @@ def render_markdown(rows: list[dict]) -> str:
                 "unknown": "unknown",
             }[v])
 
-        version = ref.removeprefix("TS-")
-        hw = HARDWARE_VERIFIED.get(version)
-        out.append(f"| {label} | {cells[0]} | {cells[1]} | {cells[2]} | {hw or '—'} |")
+        out.append(f"| {label} | {cells[0]} | {cells[1]} | {cells[2]} |")
 
     return "\n".join(out) + "\n" + _LEGEND
 
@@ -1294,7 +1256,7 @@ def fingerprint(rows: list[dict]) -> str:
     system, it is a mute button with extra steps.
 
     Deliberately excludes anything that moves on its own: the matrix's `ok` rows, the
-    hardware-verified column, and the exact TrueNAS point-release (`TS-25.10.4` ->
+    and the exact TrueNAS point-release (`TS-25.10.4` ->
     `TS-25.10.5` is not news). Only the broken (ref, module, problem-id) triples count.
     """
     findings = sorted(
@@ -1390,8 +1352,8 @@ def render_matrix(rows: list[dict]) -> str:
     """A support table.
 
     Says "assumptions hold", not "works" -- this is static analysis of iX's source,
-    which is a strictly weaker claim than having run a backup on the hardware. The
-    hardware-verified column lives in COMPATIBILITY.md and is maintained by hand,
+    which is a strictly weaker claim than having run a backup on the hardware. What
+    has been run on real systems is listed by hand in docs/verification.md,
     because nothing else can honestly fill it in.
     """
     dev = dev_label(rows)

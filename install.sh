@@ -42,7 +42,7 @@ Usage: bash install.sh [options]
 Options:
   --enable-nested-snapshots   Allow the "Take Snapshot" option on datasets that
                               have child datasets (every pool running Apps).
-                              Stock TrueNAS refuses this; see README. Off by
+                              Stock TrueNAS refuses this; see docs. Off by
                               default because it changes how backups read data.
   --disable-nested-snapshots  Turn it back off; the stock guard is restored.
   --no-update-alerts          Do not raise a TrueNAS alert when an update exists.

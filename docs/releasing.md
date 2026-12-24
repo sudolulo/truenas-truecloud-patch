@@ -30,7 +30,7 @@ and mirrored to GitHub. Both run the same workflows — Gitea reads
 ## Releasing
 
 **Every release interrupts every user.** An update alert fires on each installed
-box (see [Update alerts](../README.md#update-alerts)), so a release that exists only to fix the
+box (see [Update alerts](how-it-works.md#alerts)), so a release that exists only to fix the
 last release teaches people to dismiss the alert — and one day that alert will be
 carrying a security fix. This project cut twelve releases in a single day once.
 Never again, and not by good intentions: by a gate.

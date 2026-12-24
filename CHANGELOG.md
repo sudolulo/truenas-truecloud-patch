@@ -6,6 +6,12 @@ is deliberate: see [Releasing](docs/releasing.md). Twelve releases were cut on
 live, every one of those interrupts every user. An alert people learn to ignore is
 worse than no alert, because one day it carries a security fix.
 
+## Unreleased
+
+### Docs
+
+- Shorter README. Alert details moved to [How it works](docs/how-it-works.md#alerts), and the compatibility table lost its always-empty hardware column; real-system tests are listed in [verification](docs/verification.md).
+
 ## v0.10.0 — 2026-12-24
 ### Added
 
