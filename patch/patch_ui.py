@@ -11,6 +11,7 @@ in the minified JS in one of two forms depending on TrueNAS / Angular version:
 
   TrueNAS 25.x+ (Angular pureFunction binding, inside a chained property call):
       c(2,"filterByProviders",pe(115,Rn,i.CloudSyncProviderName.Storj))("required",!0)
+      (the same shape under Angular 20, 21 and 22, i.e. TrueNAS 25.10 to 28-dev)
 
 Both are replaced so the dropdown includes S3 and B2. The file is backed up
 before modification so uninstall.sh can restore it.
@@ -45,7 +46,7 @@ _PATTERNS = [
     #
     # The minified names (pe / slot index / Rn / i) change across builds;
     # CloudSyncProviderName.Storj is stable because it is a TypeScript enum name.
-    (re.compile(r'("filterByProviders",)\w+\(\d+,\w+,\w+\.CloudSyncProviderName\.Storj\)\)'),
+    (re.compile(r'("filterByProviders",)[\w$]+\(\d+,[\w$]+,[\w$]+\.CloudSyncProviderName\.Storj\)\)'),
      r'\1["STORJ_IX","S3","B2"])'),
 
     # TrueNAS 24.x and earlier: static inline array.

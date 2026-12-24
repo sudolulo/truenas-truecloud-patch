@@ -7,10 +7,19 @@ live, every one of those interrupts every user. An alert people learn to ignore 
 worse than no alert, because one day it carries a security fix.
 
 ## Unreleased
+### Added
+
+- **One-command install.** `install.sh` can be piped from curl: it finds your pools, downloads the newest release onto one (`--pool` picks it) and installs it. It then reports whether the patch loaded.
+- **Zvols can be left out of a task's snapshot** with `snapshot_excludes.json`; see [Nested-dataset snapshots](docs/nested-snapshots.md#leaving-a-zvol-out-of-the-snapshot). An entry that is not an existing zvol inside the snapshotted dataset fails the backup.
+- **The compatibility matrix covers the web UI**: whether the credential dropdown can still be widened on each TrueNAS release.
+
 ### Fixed
 
-- Local task5 `/mnt/Tap` recursive backups exclude only the Depot runner root/scratch zvols, avoiding rollback-blocking snapshots while verifying every remaining dataset snapshot and retaining complete staging and sweep accounting. No other task or Cloud Sync snapshot creation changes.
-- Runner snapshot middleware now defaults `properties` to `{}` when absent in snapshot create requests, preventing KeyError in typed models that access `data['properties']` after exclude is added. Preserves existing non-empty properties and does not mutate input dicts. TDD: RED→GREEN full CI 3.11-13 ruff 0.12.
+- **The update alert and `update.sh` work when the clone belongs to a login user.** git refuses a repository owned by someone else, and both run as root, so the alert failed without a word. It now logs a warning if it cannot check.
+- **Installing, updating or uninstalling no longer kills a running backup.** The scripts stop before changing anything if a backup, sync, replication, app or update job is active; `--force` overrides.
+- `install.sh` refuses to run from the boot pool or `/tmp`, where the patch would disappear on the next TrueNAS upgrade or reboot.
+- The credential dropdown patch accepts minified names containing `$`.
+- `tools/compat.py` retries failed downloads before reporting a release as `unknown`.
 
 ### Changed
 

@@ -9,6 +9,8 @@
 /.mw_dir
 /disabled
 /nested_snapshots_enabled
+# Optional per-task zvol exclusions, written by the user (docs/nested-snapshots.md)
+/snapshot_excludes.json
 # Written by apply.sh when a module's assumptions no longer fit the installed
 # middlewared (see tools/compat.py). Evidence for the alert; not source.
 /incompatible.json

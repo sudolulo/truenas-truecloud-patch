@@ -49,6 +49,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -60,10 +61,22 @@ from patch.upstream_contract import (  # noqa: E402
 
 PROVIDERS = "providers"
 NESTED = "nested"
+WEBUI = "webui"
 
 RAW = "https://raw.githubusercontent.com/truenas/middleware/{ref}/src/middlewared/middlewared/{path}"
 
+#: The credential dropdown patch/patch_ui.py widens, in truenas/webui's source. The
+#: compiled bundle is only published inside a release image, so this checks the
+#: template line it is built from.
+WEBUI_REPO = "https://github.com/truenas/webui"
+WEBUI_RAW = "https://raw.githubusercontent.com/truenas/webui/{ref}/{path}"
+WEBUI_FORM = ("src/app/pages/data-protection/cloud-backup/cloud-backup-form/"
+              "cloud-backup-form.component.html")
+WEBUI_BINDING = '[filterByProviders]="[CloudSyncProviderName.Storj]"'
+
 _TIMEOUT = 30
+#: Seconds to wait before each retry of a failed download.
+_RETRY_DELAYS = (1, 4)
 
 
 class Assumption:
@@ -573,13 +586,23 @@ def check_source(a: Assumption, src: str | None) -> tuple[str, str | None]:
 
 # ── sources ──────────────────────────────────────────────────────────────────
 
-def _fetch(ref: str, path: str) -> str | None:
+def _fetch(ref: str, path: str, raw: str = RAW) -> str | None:
+    """`_fetch_once`, retrying transient failures so a blip is not an `unknown` row."""
+    for delay in _RETRY_DELAYS:
+        try:
+            return _fetch_once(ref, path, raw)
+        except Unreadable:
+            time.sleep(delay)
+    return _fetch_once(ref, path, raw)
+
+
+def _fetch_once(ref: str, path: str, raw: str = RAW) -> str | None:
     """Source at `ref`, None if iX genuinely does not have that file (404).
 
     Raises Unreadable for anything else: rate limits (the matrix makes ~30
     unauthenticated requests per run and 429 is a real outcome), DNS, timeouts.
     """
-    url = RAW.format(ref=ref, path=path)
+    url = raw.format(ref=ref, path=path)
     try:
         with urllib.request.urlopen(url, timeout=_TIMEOUT) as r:  # noqa: S310
             if r.status == 404:
@@ -880,6 +903,31 @@ def check_pinned(ref: str, modules=None, remote: str | None = None):
     return sha, check(lambda p: _fetch(sha, p), modules)
 
 
+def check_webui(ref: str) -> dict | None:
+    """Can the credential dropdown still be widened at this ref?
+
+    None when webui has no such branch: iX does not branch it for every maintenance
+    release, and a tag that has not been cut yet is not a break.
+    """
+    result = {"ok": True, "native": False, "unknown": False, "problems": []}
+    why = "without it the credential dropdown stays Storj-only; the CLI still works"
+    try:
+        if is_unreleased(ref) and not _ls_remote_shas(WEBUI_REPO, [f"refs/heads/{ref}"]):
+            return None
+        source = _fetch(resolve_ref(ref, WEBUI_REPO), WEBUI_FORM, WEBUI_RAW)
+    except Exception as e:  # noqa: BLE001 - any failed read is unknown, never a break
+        result["unknown"] = True
+        result["problems"].append({"id": "credential-dropdown", "state": "unknown",
+                                   "detail": f"could not read webui: {e}", "why": why})
+        return result
+    if source is None or source.count(WEBUI_BINDING) != 1:
+        result["ok"] = False
+        result["problems"].append({
+            "id": "credential-dropdown", "state": "broken", "why": why,
+            "detail": f"{WEBUI_FORM} no longer has exactly one {WEBUI_BINDING}"})
+    return result
+
+
 def check_ref(ref: str, modules=None) -> dict:
     return check_pinned(ref, modules)[1]
 
@@ -1049,6 +1097,9 @@ def matrix(refs=None, remote: str = REPO) -> list[dict]:
     rows = []
     for ref in (refs or discover_refs(remote)):
         sha, result = check_pinned(ref, remote=remote)
+        webui = check_webui(ref)
+        if webui is not None:
+            result[WEBUI] = webui
         rows.append({
             "ref": ref,
             "sha": sha,
@@ -1107,6 +1158,10 @@ _LEGEND = """
 | **BROKEN** | middleware changed underneath the patch. `apply.sh` **refuses to apply that module** on this version and leaves TrueNAS stock, so backups keep working — without the module's feature. |
 | **native** | TrueNAS does this itself now; the module would retire, which is not a failure. Reserved: no ref is reported native until a reviewed contract recognises a real native implementation. |
 | **unknown** | The source at that ref could not be fully read or resolved (network, rate limit, missing ref), or its structure is not one the patch recognises. Nothing is claimed either way: `apply.sh` refuses the module, and the generator refuses to publish a matrix containing it. |
+
+**Web UI** is the credential dropdown. If it is BROKEN the dropdown lists only Storj
+and tasks have to be created with `patch/create_task.py`; backups are unaffected. A
+dash means iX has not branched the UI for that release yet.
 
 "ok" means *the patch's assumptions hold*, checked automatically against iX's
 source. It does not mean a human ran a backup on it — that is the
@@ -1194,8 +1249,8 @@ def dev_label(rows: list[dict]) -> str:
 def render_markdown(rows: list[dict]) -> str:
     """The matrix, for the README."""
     out = [
-        "| TrueNAS | B2/S3 providers | Nested snapshots | Hardware-verified |",
-        "| --- | --- | --- | --- |",
+        "| TrueNAS | B2/S3 providers | Nested snapshots | Web UI | Hardware-verified |",
+        "| --- | --- | --- | --- | --- |",
     ]
     dev = dev_label(rows)
     for row in rows:
@@ -1208,7 +1263,10 @@ def render_markdown(rows: list[dict]) -> str:
             label = f"{label} _(unreleased)_"
 
         cells = []
-        for mod in (PROVIDERS, NESTED):
+        for mod in (PROVIDERS, NESTED, WEBUI):
+            if mod not in m:
+                cells.append("—")
+                continue
             v = _verdict(m[mod])
             cells.append({
                 "ok": "ok",
@@ -1219,7 +1277,7 @@ def render_markdown(rows: list[dict]) -> str:
 
         version = ref.removeprefix("TS-")
         hw = HARDWARE_VERIFIED.get(version)
-        out.append(f"| {label} | {cells[0]} | {cells[1]} | {hw or '—'} |")
+        out.append(f"| {label} | {cells[0]} | {cells[1]} | {cells[2]} | {hw or '—'} |")
 
     return "\n".join(out) + "\n" + _LEGEND
 
@@ -1344,14 +1402,15 @@ def render_matrix(rows: list[dict]) -> str:
 
     w = max((len(n) for n in names.values()), default=10)
     lines = [
-        f"{'TrueNAS'.ljust(w)}  {'providers':<10}  {'nested':<10}",
-        f"{'-' * w}  {'-' * 10}  {'-' * 10}",
+        f"{'TrueNAS'.ljust(w)}  {'providers':<10}  {'nested':<10}  {'webui':<10}",
+        f"{'-' * w}  {'-' * 10}  {'-' * 10}  {'-' * 10}",
     ]
     for row in rows:
         m = row["modules"]
         lines.append(
             f"{names[row['ref']].ljust(w)}  "
-            f"{_verdict(m[PROVIDERS]):<10}  {_verdict(m[NESTED]):<10}"
+            f"{_verdict(m[PROVIDERS]):<10}  {_verdict(m[NESTED]):<10}  "
+            f"{_verdict(m[WEBUI]) if WEBUI in m else '-':<10}"
         )
     return "\n".join(lines)
 

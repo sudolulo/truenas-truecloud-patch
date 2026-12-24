@@ -56,6 +56,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import json
 import os
 import stat
 import subprocess
@@ -314,58 +315,88 @@ def _zfs_lines(args, runner=None, fields=None):
     return rows
 
 
-RUNNER_ZVOLS = ("Tap/depot-vm/root", "Tap/depot-vm/scratch")
+#: Substituted by apply.sh when this module is copied into middlewared.
+PATCH_DIR = "@PATCH_DIR@"
+
+#: Optional, hand-written: {"<task id>": ["pool/path/to/zvol", ...]}
+EXCLUDES_FILE = "snapshot_excludes.json"
 
 
-def verify_runner_snapshot(snapshot, logger=None):
+def snapshot_excludes(name):
+    """Zvols the user excluded from this task's snapshot; () when none are configured.
+
+    `name` is the snapshot name stock uses, "cloud_backup-<task id>". Only zvols may
+    be excluded: they never enter the file tree, so leaving them out cannot lose
+    backed-up data. A filesystem, a missing dataset or a malformed file fails the run.
+    """
+    path = os.path.join(PATCH_DIR, EXCLUDES_FILE)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            config = json.load(fh)
+    except FileNotFoundError:
+        return ()
+    except (OSError, ValueError) as e:
+        raise StagingError(f"cannot read {path}: {e}") from e
+
+    if not isinstance(config, dict):
+        raise StagingError(f"{path} must map task ids to lists of zvol names")
+    excludes = config.get(name.removeprefix("cloud_backup-"), [])
+    if not isinstance(excludes, list) or not all(isinstance(z, str) for z in excludes):
+        raise StagingError(f"{path} must map task ids to lists of zvol names")
+    if excludes:
+        validate_excludes(excludes)
+    return tuple(excludes)
+
+
+def validate_excludes(excludes):
+    """Fail closed if an exclusion could hide filesystem data instead of a zvol."""
+    volumes = {row[0] for row in _zfs_lines(["list", "-H", "-o", "name", "-t", "volume"], fields=1)}
+    wrong = sorted(set(excludes) - volumes)
+    if wrong:
+        raise StagingError(f"snapshot exclusions must be existing zvols: {', '.join(wrong)}")
+
+
+def verify_excluded_snapshot(snapshot, excludes, logger=None):
     """Account for every dataset, including volumes that cannot enter the file tree."""
-    validate_runner_zvols()
+    validate_excludes(excludes)
+    root, _, snapname = snapshot.partition("@")
     rows = _zfs_lines(
-        ["list", "-H", "-o", "name,type", "-t", "filesystem,volume", "-r", "Tap"],
-        fields=2,
+        ["list", "-H", "-o", "name", "-t", "filesystem,volume", "-r", root], fields=1,
     )
-    snapname = snapshot.partition("@")[2]
-    actual = set(snapshot_tree_names(snapshot, list_snapshot_names("Tap")))
-    expected = {f"{name}@{snapname}" for name, _ in rows if name not in RUNNER_ZVOLS}
+    actual = set(snapshot_tree_names(snapshot, list_snapshot_names(root)))
+    expected = {f"{name}@{snapname}" for (name,) in rows if name not in excludes}
     if actual != expected:
         raise StagingError(
-            "task5 snapshot inventory differs from all Tap datasets minus runner zvols: "
+            f"snapshot inventory differs from all {root} datasets minus excluded zvols: "
             f"missing={sorted(expected - actual)!r}, unexpected={sorted(actual - expected)!r}"
         )
     if logger:
-        logger.info("truecloud-patch: task5 intentionally excludes zvols %s; verified %d snapshots; "
-                    "volumes are never staged or uploaded", ", ".join(RUNNER_ZVOLS), len(actual))
+        logger.info("truecloud-patch: %s intentionally excludes zvols %s; verified %d snapshots; "
+                    "volumes are never staged or uploaded", snapshot, ", ".join(excludes), len(actual))
 
 
-def validate_runner_zvols():
-    """Fail closed if a local exclusion could hide filesystem data instead of a zvol."""
-    rows = _zfs_lines(
-        ["list", "-H", "-o", "name,type", "-t", "filesystem,volume", "-r", "Tap"],
-        fields=2,
-    )
-    types = dict(rows)
-    if any(types.get(name) != "volume" for name in RUNNER_ZVOLS):
-        raise StagingError("task5 runner snapshot exclusions require both exact datasets to be zvols")
-
-
-class RunnerSnapshotMiddleware:
+class ExcludingMiddleware:
     """Narrow adapter: retain stock path/time/API semantics, only add create exclusions.
 
     Never replace the middleware's methods globally: another task may run concurrently.
     Staging and sweeping still use the real middleware and complete inventories.
     """
-    def __init__(self, middleware):
+    def __init__(self, middleware, excludes):
         self._middleware = middleware
+        self._excludes = tuple(excludes)
 
     def __getattr__(self, name):
         return getattr(self._middleware, name)
 
-    @staticmethod
-    def _data(data):
+    def _data(self, data):
         values = data if isinstance(data, dict) else vars(data)
-        if values.get("dataset") != "Tap" or values.get("recursive") is not True:
-            raise StagingError("task5 runner exclusions require a recursive Tap snapshot")
-        update = {"exclude": list(RUNNER_ZVOLS)}
+        dataset = values.get("dataset")
+        if values.get("recursive") is not True or not all(
+                z.startswith(f"{dataset}/") for z in self._excludes):
+            raise StagingError(
+                f"snapshot exclusions require a recursive snapshot containing them; "
+                f"this task snapshots {dataset}")
+        update = {"exclude": list(self._excludes)}
         # Legacy zfs.snapshot.create indexes this field when exclusions are present.
         if isinstance(data, dict) and "properties" not in data:
             update["properties"] = {}

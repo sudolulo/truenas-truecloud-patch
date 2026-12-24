@@ -639,7 +639,7 @@ SNAPSHOT_CORE = _NESTED_IMPORT + """
 if _tc_nested is not None:
     _tc_orig_create_snapshot = create_snapshot
 
-    def _tc_stage(middleware, path, name, snapshot, snap_path, runner_excludes=False):
+    def _tc_stage(middleware, path, name, snapshot, snap_path, excludes=()):
         # Synchronous, and always called from a worker thread (see above).
         #
         # ONLY cloud_backup. Bail out before touching anything otherwise.
@@ -665,8 +665,8 @@ if _tc_nested is not None:
 
         _logger = getattr(middleware, "logger", None)
         try:
-            if runner_excludes:
-                _tc_nested.verify_runner_snapshot(snapshot, logger=_logger)
+            if excludes:
+                _tc_nested.verify_excluded_snapshot(snapshot, excludes, logger=_logger)
             # Enumerate datasets AFTER the snapshot, never before. The snapshot is
             # the point-in-time truth; a list read beforehand could miss a dataset
             # created in the gap, which the recursive snapshot WOULD capture but
@@ -735,14 +735,14 @@ if _tc_nested is not None:
 
 SNAPSHOT_ASYNC = SNAPSHOT_CORE + """
     async def create_snapshot(middleware, path, name="cloud_task-onetime"):
-        _tc_middleware = middleware
-        if name == "cloud_backup-5" and path == "/mnt/Tap":
-            await middleware.run_in_thread(_tc_nested.validate_runner_zvols)
-            _tc_middleware = _tc_nested.RunnerSnapshotMiddleware(middleware)
+        _tc_middleware, _tc_excludes = middleware, ()
+        if name.startswith("cloud_backup-"):
+            _tc_excludes = await middleware.run_in_thread(_tc_nested.snapshot_excludes, name)
+        if _tc_excludes:
+            _tc_middleware = _tc_nested.ExcludingMiddleware(middleware, _tc_excludes)
         snapshot, snap_path = await _tc_orig_create_snapshot(_tc_middleware, path, name)
         return await middleware.run_in_thread(
-            _tc_stage, middleware, path, name, snapshot, snap_path,
-            _tc_middleware is not middleware,
+            _tc_stage, middleware, path, name, snapshot, snap_path, _tc_excludes,
         )
 
     create_snapshot._truecloud_patched = True
@@ -750,13 +750,13 @@ SNAPSHOT_ASYNC = SNAPSHOT_CORE + """
 
 SNAPSHOT_SYNC = SNAPSHOT_CORE + """
     def create_snapshot(middleware, path, name="cloud_task-onetime"):
-        _tc_middleware = middleware
-        if name == "cloud_backup-5" and path == "/mnt/Tap":
-            _tc_nested.validate_runner_zvols()
-            _tc_middleware = _tc_nested.RunnerSnapshotMiddleware(middleware)
+        _tc_middleware, _tc_excludes = middleware, ()
+        if name.startswith("cloud_backup-"):
+            _tc_excludes = _tc_nested.snapshot_excludes(name)
+        if _tc_excludes:
+            _tc_middleware = _tc_nested.ExcludingMiddleware(middleware, _tc_excludes)
         snapshot, snap_path = _tc_orig_create_snapshot(_tc_middleware, path, name)
-        return _tc_stage(middleware, path, name, snapshot, snap_path,
-                         _tc_middleware is not middleware)
+        return _tc_stage(middleware, path, name, snapshot, snap_path, _tc_excludes)
 
     create_snapshot._truecloud_patched = True
 """
@@ -1065,7 +1065,9 @@ else:
         _snapshot_block, _sync_block, _crud_block = _nested_blocks
 
         with open(nested_src, encoding='utf-8') as fh:
-            _atomic_write(nested_dst, fh.read())  # 1. traversal implementation
+            # 1. traversal implementation; repr() keeps any path a valid literal
+            _atomic_write(nested_dst, fh.read().replace(
+                '"@PATCH_DIR@"', repr(os.path.dirname(os.path.dirname(nested_src)))))
         patch_file(snapshot_py, _snapshot_block)  # 2. build the staging tree
         patch_file(sync_path, _sync_block)        # 3. tear it down afterwards
         patch_file(crud_py, _crud_block)          # 4. ONLY NOW allow nested tasks
