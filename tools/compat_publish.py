@@ -15,7 +15,7 @@ So:
     last one says nothing at all -- no comment, no edit, no notification.
   * A fingerprint of the findings (broken ref/module/problem triples only) is embedded
     in the body. It deliberately ignores things that move on their own -- healthy rows,
-    the hardware-verified column, TrueNAS point releases -- so `TS-25.10.4` becoming
+    TrueNAS point releases -- so `TS-25.10.4` becoming
     `TS-25.10.5` is not news, and does not wake anybody up.
 
   * When everything is fixed, the issue is **closed** with a comment saying so.
@@ -176,8 +176,8 @@ def main(argv):
     #     the one that finally matters.
     #
     # Conflating them meant an unchanged FINGERPRINT froze the BODY. The fingerprint
-    # deliberately ignores everything that moves on its own -- healthy rows, the
-    # hardware-verified column, point releases, how a row is LABELLED -- so none of
+    # deliberately ignores everything that moves on its own -- healthy rows,
+    # point releases, how a row is LABELLED -- so none of
     # that could ever reach the report. Relabelling master `27-dev` (it is not the
     # next release; a red row there was reading as "the version you are about to
     # install is broken") would have shipped to the README and never to the issue
