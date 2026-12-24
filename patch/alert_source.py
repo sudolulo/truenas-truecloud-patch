@@ -220,8 +220,12 @@ class TrueCloudPatchUpdateAlertSource(ThreadedAlertSource):
         # this file -- nothing user-supplied reaches the command line. The partial
         # `git` path is moot: this runs as root inside middlewared, so anyone who
         # can poison PATH already has root.
+        #
+        # safe.directory: the clone usually belongs to a login user, and git refuses
+        # a repository owned by someone else -- which silently disabled this alert.
         return subprocess.run(  # noqa: S603
-            ["git", "-C", PATCH_DIR, *args],  # noqa: S607
+            ["git", "-c", f"safe.directory={os.path.realpath(PATCH_DIR)}",  # noqa: S607
+             "-C", PATCH_DIR, *args],
             capture_output=True, text=True, timeout=_TIMEOUT, check=True,
         ).stdout
 
@@ -306,7 +310,9 @@ class TrueCloudPatchUpdateAlertSource(ThreadedAlertSource):
         """
         try:
             out = self._git("ls-remote", "--tags", "--refs", "origin")
-        except Exception:
+        except Exception as e:
+            logger.warning("truecloud-patch: could not check for updates: %s",
+                           (getattr(e, "stderr", None) or str(e)).strip())
             return None
 
         tags = []

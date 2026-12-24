@@ -480,7 +480,7 @@ def test_guard_is_relaxed_only_after_traversal_is_installed():
     # come last, so a partial failure never leaves "guard removed, traversal gone".
     src = heredoc_source()
     order = [
-        src.index("_atomic_write(nested_dst, fh.read())"),
+        src.index("_atomic_write(nested_dst, fh.read().replace("),
         src.index("patch_file(snapshot_py, _snapshot_block)"),
         src.index("patch_file(sync_path, _sync_block)"),
         src.index("patch_file(crud_py, _crud_block)"),

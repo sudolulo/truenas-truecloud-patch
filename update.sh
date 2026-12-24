@@ -39,6 +39,7 @@ Options:
   --main        Update to origin/main — UNRELEASED code, no guarantees
   --check       Show what an update would do and exit; changes nothing
   --rollback    Return to the revision recorded before the last update
+  --force       Update even if a backup or other job is running (kills it)
   --yes, -y     Skip the confirmation prompt
   -h, --help    Show this help
 
@@ -114,6 +115,14 @@ PY
     exit 1
 }
 
+# Checked before the checkout moves: install.sh would refuse too, but only after
+# the new version is already in place.
+_abort_if_busy() {
+    if [ -f "$PATCH_DIR/patch/active_jobs.sh" ]; then
+        bash "$PATCH_DIR/patch/active_jobs.sh" || exit 1
+    fi
+}
+
 while [ $# -gt 0 ]; do
     case "$1" in
         --to)
@@ -125,6 +134,7 @@ while [ $# -gt 0 ]; do
         --main)     _use_main=1 ;;
         --check)    _check_only=1 ;;
         --rollback) _rollback=1 ;;
+        --force)    export TRUECLOUD_FORCE=1 ;;
         --yes|-y)   _assume_yes=1 ;;
         -h|--help)  usage; exit 0 ;;
         *) echo "ERROR: unknown option: $1" >&2; echo "" >&2; usage >&2; exit 1 ;;
@@ -143,6 +153,14 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 cd "$PATCH_DIR"
+
+# The clone is often owned by a login user while this runs as root, and git refuses
+# a repository owned by someone else. Trust exactly this path, for this process and
+# its children only; root already executes these files at every boot.
+export GIT_CONFIG_COUNT=1
+export GIT_CONFIG_KEY_0=safe.directory
+GIT_CONFIG_VALUE_0="$(pwd -P)"
+export GIT_CONFIG_VALUE_0
 
 if ! git rev-parse --git-dir >/dev/null 2>&1; then
     echo "ERROR: $PATCH_DIR is not a git clone — nothing to update." >&2
@@ -200,6 +218,7 @@ if [ "$_rollback" -eq 1 ]; then
         echo "--check given; no checkout or install performed."
         exit 0
     fi
+    _abort_if_busy
     echo "Rolling back to $_prev ..."
     git checkout -q --detach "$_prev"
     echo "Reverted. Re-applying ..."
@@ -300,6 +319,7 @@ fi
 
 # ── Apply ─────────────────────────────────────────────────────────────────────
 
+_abort_if_busy
 echo "Checking out $_target ..."
 git checkout -q --detach "$_target_sha"
 

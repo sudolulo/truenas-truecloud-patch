@@ -2,7 +2,8 @@
 # install.sh — run once on the TrueNAS box to set up truecloud-patch.
 #
 # Prerequisites: run as root on TrueNAS SCALE with middlewared running.
-# Clone this repository to a persistent ZFS pool first:
+# Piped from curl it downloads the newest release onto a pool first (see README).
+# From a clone, the clone must be on a data pool:
 #
 #   git clone https://github.com/sudolulo/truenas-truecloud-patch \
 #       /mnt/<pool>/truenas-truecloud-patch
@@ -46,14 +47,24 @@ Options:
   --disable-nested-snapshots  Turn it back off; the stock guard is restored.
   --no-update-alerts          Do not raise a TrueNAS alert when an update exists.
   --update-alerts             Re-enable those alerts (they are on by default).
+  --pool <name>               One-command install only: the pool to install on.
+  --force                     Install even if a backup, sync, replication, app or
+                              update job is running. The restart kills that job.
   -h, --help                  Show this help.
 
 With neither flag, the current setting is left unchanged.
 USAGE
 }
 
+_pool=""
+_forward=()
+
 while [ $# -gt 0 ]; do
     case "$1" in
+        --pool)
+            [ -n "${2:-}" ] || { echo "ERROR: --pool needs a pool name." >&2; exit 1; }
+            _pool="$2"; shift 2; continue ;;
+        --force)                    export TRUECLOUD_FORCE=1; shift; continue ;;
         --enable-nested-snapshots)  _nested_choice="on" ;;
         --disable-nested-snapshots) _nested_choice="off" ;;
         --no-update-alerts)         _alert_choice="off" ;;
@@ -66,16 +77,76 @@ while [ $# -gt 0 ]; do
             exit 1
             ;;
     esac
+    _forward+=("$1")
     shift
 done
 
-if [ ! -f "$PATCH_DIR/patch/apply.sh" ]; then
-    echo "ERROR: patch files not found at $PATCH_DIR/patch/" >&2
-    echo "Run install.sh from a clone of the repository on a persistent pool:" >&2
-    echo "  git clone https://github.com/sudolulo/truenas-truecloud-patch \\" >&2
-    echo "      /mnt/<pool>/truenas-truecloud-patch" >&2
-    echo "  cd /mnt/<pool>/truenas-truecloud-patch && bash install.sh" >&2
-    exit 1
+# ── One-command install ───────────────────────────────────────────────────────
+# Piped from curl (or downloaded alone) there is no checkout next to this script:
+# put the newest release on a pool, then hand over to that release's own install.sh.
+
+_die() { echo "ERROR: $*" >&2; exit 1; }
+
+_bootstrap() {
+    local existing pool target tag answer i
+    local -a pools
+
+    [ "$(id -u)" -eq 0 ] || _die "must be run as root."
+    command -v midclt >/dev/null || _die "midclt not found. Run this script on TrueNAS SCALE."
+    command -v git >/dev/null || _die "git not found."
+
+    existing=$(midclt call initshutdownscript.query '[]' | python3 -c '
+import json, sys
+for s in json.load(sys.stdin):
+    if s.get("comment") == sys.argv[1]:
+        print((s.get("script") or "").removesuffix("/patch/apply.sh"))
+        break
+' "$_HOOK_COMMENT") || _die "middlewared is not responding. Is TrueNAS fully booted?"
+    if [ -n "$existing" ] && [ -f "$existing/install.sh" ]; then
+        _die "already installed at $existing
+  Update it:            bash $existing/update.sh
+  Change its options:   bash $existing/install.sh --help"
+    fi
+
+    # Pool mount points, limited to --pool when given.
+    mapfile -t pools < <(midclt call pool.query | python3 -c '
+import json, os, sys
+for p in json.load(sys.stdin):
+    if sys.argv[1] in ("", p["name"]) and os.path.isdir(p.get("path") or ""):
+        print(p["path"])
+' "$_pool")
+    case "${#pools[@]}" in
+        0) _die "no mounted pool found${_pool:+ named '$_pool'}." ;;
+        1) pool="${pools[0]}" ;;
+        *)
+            echo "Install on which pool?"
+            for i in "${!pools[@]}"; do echo "  $((i + 1))) ${pools[$i]}"; done
+            printf 'Number: '
+            { read -r answer </dev/tty; } 2>/dev/null || answer=""
+            [[ "$answer" =~ ^[1-9][0-9]?$ ]] && [ "$answer" -le "${#pools[@]}" ] ||
+                _die "no pool chosen; name one with --pool <name>."
+            pool="${pools[$((answer - 1))]}"
+            ;;
+    esac
+
+    target="$pool/truenas-truecloud-patch"
+    [ ! -e "$target" ] || _die "$target already exists.
+  If it is a clone of this project, run: bash $target/install.sh"
+
+    echo "Downloading to $target ..."
+    git clone -q "${TRUECLOUD_REPO:-https://github.com/sudolulo/truenas-truecloud-patch.git}" "$target"
+    # Same rule as update.sh: the newest plain vX.Y.Z, never a release candidate.
+    tag=$(git -C "$target" tag -l 'v*' --sort=-version:refname |
+          grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1) || true
+    [ -n "$tag" ] || _die "no release found in $target."
+    git -C "$target" checkout -q --detach "$tag"
+    echo "Installing $tag ..."
+    echo ""
+    exec bash "$target/install.sh" ${_forward[@]+"${_forward[@]}"} </dev/null
+}
+
+if [ -z "${BASH_SOURCE[0]:-}" ] || [ ! -f "$PATCH_DIR/patch/apply.sh" ]; then
+    _bootstrap
 fi
 
 echo "=== TrueNAS TrueCloud Provider Patch v${VERSION} — Install ==="
@@ -136,13 +207,33 @@ if ! midclt call core.ping &>/dev/null; then
     exit 1
 fi
 
+# ── Location ──────────────────────────────────────────────────────────────────
+# The boot hook runs from here at every boot. TrueNAS replaces the boot pool's
+# datasets on upgrade (/root and /home included), and /tmp is gone after a reboot.
+
+_src=$(findmnt -no SOURCE -T "$PATCH_DIR" 2>/dev/null || true)
+_fstype=$(findmnt -no FSTYPE -T "$PATCH_DIR" 2>/dev/null || true)
+_boot_pool=$(midclt call boot.pool_name 2>/dev/null || true)
+if [ -z "$_src" ]; then
+    echo "WARNING: could not tell which pool $PATCH_DIR is on. It must be a data pool."
+elif [ "$_fstype" != "zfs" ] || [ "${_src%%/*}" = "${_boot_pool:-boot-pool}" ]; then
+    echo "ERROR: $PATCH_DIR is not on a data pool (it is on $_src)." >&2
+    echo "  It would be lost on a reboot or TrueNAS upgrade. Move it to a pool:" >&2
+    echo "    mv $PATCH_DIR /mnt/<pool>/ && bash /mnt/<pool>/$(basename "$PATCH_DIR")/install.sh" >&2
+    exit 1
+fi
+
+if [ -f "$PATCH_DIR/patch/active_jobs.sh" ]; then
+    bash "$PATCH_DIR/patch/active_jobs.sh" || exit 1
+fi
+
 # ── Set permissions ───────────────────────────────────────────────────────────
 
 echo "Setting permissions ..."
 # Guard each path: under `set -e` a chmod on a missing file aborts the install.
 # The file set changes between versions, so `update.sh --rollback` to an older
 # revision must not be killed by a name this version happens to know about.
-for _exe in patch/apply.sh patch/create_task.py recover.sh uninstall.sh update.sh; do
+for _exe in patch/apply.sh patch/active_jobs.sh patch/create_task.py recover.sh uninstall.sh update.sh; do
     if [ -f "$PATCH_DIR/$_exe" ]; then
         chmod +x "$PATCH_DIR/$_exe"
     fi
@@ -315,7 +406,10 @@ if ! systemctl restart middlewared; then
 fi
 echo "Done."
 echo ""
-echo "Verify the backend patch loaded correctly:"
+python3 "$PATCH_DIR/patch/create_task.py" verify ||
+    echo "WARNING: verification did not pass; see docs/recovery.md."
+echo ""
+echo "Check again at any time:"
 echo "  python3 $PATCH_DIR/patch/create_task.py verify"
 echo ""
 echo "Refresh your browser to pick up the UI change."

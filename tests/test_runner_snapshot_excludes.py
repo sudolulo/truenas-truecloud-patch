@@ -1,5 +1,6 @@
 """Task-local zvol exclusions execute the real upstream snapshot consumers."""
 import asyncio
+import json
 import os
 from datetime import datetime, UTC
 from types import SimpleNamespace
@@ -10,6 +11,8 @@ from upstream_fixture import extract_function, tree
 from test_apply_blocks import extract_blocks
 from patch import truecloud_nested as tn
 
+ZVOLS = ('Tap/depot-vm/root', 'Tap/depot-vm/scratch')
+
 
 class Model(SimpleNamespace):
     def model_copy(self, *, update):
@@ -17,7 +20,7 @@ class Model(SimpleNamespace):
 
 
 @pytest.mark.parametrize('layout', ['2410', '2504', '25', '27rc', '27', 'master'])
-def test_task5_tap_excludes_only_runner_zvols(layout, monkeypatch):
+def test_only_the_configured_task_excludes_its_zvols(layout, monkeypatch):
     calls = []
     ds = {'name': 'Tap', 'properties': {'mountpoint': {'value': '/mnt/Tap'}}}
     class Middleware:
@@ -39,7 +42,8 @@ def test_task5_tap_excludes_only_runner_zvols(layout, monkeypatch):
             return {'name': 'Tap@' + data.name}
         async def run_in_thread(self, fn, *args):
             return fn(*args)
-    monkeypatch.setattr(tn, 'validate_runner_zvols', lambda *a: None)
+    monkeypatch.setattr(tn, 'snapshot_excludes',
+                        lambda name: ZVOLS if name == 'cloud_backup-5' else ())
     ns = {'os': os, 'datetime': SimpleNamespace(utcnow=lambda: datetime(2026, 12, 14)),
           'utc_now': lambda: datetime(2026, 12, 14, tzinfo=UTC),
           'ZFSResourceSnapshotCreateQuery': Model, 'ZFSResourceSnapshotCreateArgsData': Model}
@@ -51,9 +55,9 @@ def test_task5_tap_excludes_only_runner_zvols(layout, monkeypatch):
     block = extract_blocks()['SNAPSHOT_ASYNC' if asyncio.iscoroutinefunction(original)
                              else 'SNAPSHOT_SYNC']
     exec(block[block.index('if _tc_nested is not None:'):], ns)
-    def stage(mw, path, name, snapshot, snap_path, excluded):
+    def stage(mw, path, name, snapshot, snap_path, excludes):
         assert calls, 'staging inventory must run after snapshot creation'
-        assert excluded == (name == 'cloud_backup-5' and path == '/mnt/Tap')
+        assert excludes == (ZVOLS if name == 'cloud_backup-5' else ())
         return snapshot, snap_path
     ns['_tc_stage'] = stage
     mw = Middleware()
@@ -64,26 +68,24 @@ def test_task5_tap_excludes_only_runner_zvols(layout, monkeypatch):
     assert snapshot == 'Tap@cloud_backup-5-20261214000000'
     assert path == '/mnt/Tap/.zfs/snapshot/cloud_backup-5-20261214000000'
     assert calls[-1]['recursive'] is True
-    assert calls[-1]['exclude'] == ['Tap/depot-vm/root', 'Tap/depot-vm/scratch']
-    for name, path in [('cloud_backup-50', '/mnt/Tap'), ('cloud_sync-5', '/mnt/Tap'),
-                       ('cloud_backup-5', '/mnt/Tap/data')]:
+    assert calls[-1]['exclude'] == list(ZVOLS)
+    for name, path in [('cloud_backup-50', '/mnt/Tap'), ('cloud_sync-5', '/mnt/Tap')]:
         run(name, path)
         assert 'exclude' not in calls[-1]
 
 
-def test_runner_exclusions_require_exact_volumes_and_keep_missing_filesystem_guard(monkeypatch):
-    monkeypatch.setattr(tn, '_zfs_lines', lambda *a, **k: [
-        ['Tap/depot-vm/root', 'volume'], ['Tap/depot-vm/scratch', 'filesystem']])
-    with pytest.raises(tn.StagingError, match='zvol'):
-        tn.validate_runner_zvols()
-    rows = [['Tap', 'filesystem'], ['Tap/data', 'filesystem'],
-            ['Tap/depot-vm/root', 'volume'], ['Tap/depot-vm/scratch', 'volume']]
-    monkeypatch.setattr(tn, '_zfs_lines', lambda *a, **k: rows)
+def test_exclusions_require_exact_volumes_and_keep_missing_filesystem_guard(monkeypatch):
+    volumes = [[ZVOLS[0]]]                      # the other one is a filesystem
+    monkeypatch.setattr(tn, '_zfs_lines', lambda args, **k: (
+        volumes if args[-1] == 'volume' else [['Tap'], ['Tap/data'], *([z] for z in ZVOLS)]))
+    with pytest.raises(tn.StagingError, match='must be existing zvols: Tap/depot-vm/scratch'):
+        tn.validate_excludes(ZVOLS)
+    volumes.append([ZVOLS[1]])
     monkeypatch.setattr(tn, 'list_snapshot_names', lambda *a: ['Tap@snap', 'Tap/data@snap'])
-    tn.verify_runner_snapshot('Tap@snap')
+    tn.verify_excluded_snapshot('Tap@snap', ZVOLS)
     monkeypatch.setattr(tn, 'list_snapshot_names', lambda *a: ['Tap@snap'])
     with pytest.raises(tn.StagingError, match='inventory'):
-        tn.verify_runner_snapshot('Tap@snap')
+        tn.verify_excluded_snapshot('Tap@snap', ZVOLS)
     datasets = [{'name': 'Tap/depot-vm/root', 'properties': {
         'mountpoint': {'value': '/mnt/Tap/depot-vm/root'}}}]
     with pytest.raises(tn.StagingError, match='incomplete tree'):
@@ -102,7 +104,7 @@ class LegacySnapshotMiddleware:
 
 
 def test_legacy_snapshot_defaults_and_rejects_nonempty_properties():
-    adapter = tn.RunnerSnapshotMiddleware(LegacySnapshotMiddleware())
+    adapter = tn.ExcludingMiddleware(LegacySnapshotMiddleware(), ZVOLS)
     request = {'dataset': 'Tap', 'recursive': True}
     assert asyncio.run(adapter.call('zfs.snapshot.create', request)) == {}
     assert request == {'dataset': 'Tap', 'recursive': True}
@@ -116,7 +118,28 @@ def test_legacy_snapshot_defaults_and_rejects_nonempty_properties():
 def test_typed_snapshot_preserves_properties_and_original_model():
     properties = {'user:label': 'retain'}
     request = Model(dataset='Tap', recursive=True, properties=properties)
-    result = tn.RunnerSnapshotMiddleware._data(request)
+    result = tn.ExcludingMiddleware(None, ZVOLS)._data(request)
     assert result is not request and result.properties == properties
-    assert result.exclude == list(tn.RUNNER_ZVOLS)
+    assert result.exclude == list(ZVOLS)
     assert vars(request) == {'dataset': 'Tap', 'recursive': True, 'properties': properties}
+
+
+def test_exclusions_outside_the_tasks_snapshot_are_refused():
+    adapter = tn.ExcludingMiddleware(None, ZVOLS)
+    for request in ({'dataset': 'Tank', 'recursive': True}, {'dataset': 'Tap', 'recursive': False}):
+        with pytest.raises(tn.StagingError, match='recursive snapshot containing them'):
+            adapter._data(request)
+
+
+def test_excludes_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(tn, 'PATCH_DIR', str(tmp_path))
+    monkeypatch.setattr(tn, '_zfs_lines', lambda *a, **k: [[z] for z in ZVOLS])
+    assert tn.snapshot_excludes('cloud_backup-5') == ()
+    config = tmp_path / tn.EXCLUDES_FILE
+    config.write_text(json.dumps({'5': list(ZVOLS)}))
+    assert tn.snapshot_excludes('cloud_backup-5') == ZVOLS
+    assert tn.snapshot_excludes('cloud_backup-50') == ()
+    for bad in ('{', '[]', '{"5": "Tap/depot-vm/root"}', '{"5": ["Tap/data"]}'):
+        config.write_text(bad)
+        with pytest.raises(tn.StagingError):
+            tn.snapshot_excludes('cloud_backup-5')

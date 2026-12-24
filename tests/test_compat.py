@@ -1042,6 +1042,7 @@ class TestRefsArePinnedOnce:
             return [(sha, name) for sha, name in ans if name in patterns]
 
         monkeypatch.setattr(compat, "_ls_remote_shas", fake)
+        monkeypatch.setattr(compat, "check_webui", lambda ref: None)
         return calls
 
     def test_a_literal_sha_is_already_pinned(self, monkeypatch):
@@ -1236,3 +1237,41 @@ class TestThePublisherNeverActsOnIncompleteEvidence:
                                self._rows(_mod(), _mod(unknown=True)), self.OPEN)
         assert rc == 0
         assert ("PATCH", "https://forge/api/issues/1", {"state": "closed"}) in writes
+
+
+class TestWebuiDropdown:
+    @pytest.mark.parametrize("source, verdict", [
+        (f"<x {compat.WEBUI_BINDING}></x>", "ok"),
+        ("<x></x>", "BROKEN"),
+        (None, "BROKEN"),
+        (Unreadable("HTTP 429"), "unknown"),
+    ])
+    def test_verdict(self, monkeypatch, source, verdict):
+        def fetch(ref, path, raw):
+            if isinstance(source, Exception):
+                raise source
+            return source
+        monkeypatch.setattr(compat, "resolve_ref", lambda ref, remote: SHA_A)
+        monkeypatch.setattr(compat, "_fetch", fetch)
+        assert compat._verdict(compat.check_webui("TS-27.0.1")) == verdict
+
+    def test_an_unbranched_ui_is_not_a_break(self, monkeypatch):
+        monkeypatch.setattr(compat, "_ls_remote_shas", lambda remote, patterns: [])
+        assert compat.check_webui("release/24.10.2.5") is None
+        assert compat._verdict(compat.check_webui("TS-24.10.2.5")) == "unknown"
+
+
+def test_fetch_retries_a_transient_failure_then_gives_up(monkeypatch):
+    monkeypatch.setattr(compat.time, "sleep", lambda s: None)
+    answers = [Unreadable("HTTP 429"), "source"]
+
+    def once(ref, path, raw):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    monkeypatch.setattr(compat, "_fetch_once", once)
+    assert compat._fetch("x", "y") == "source"
+    answers[:] = [Unreadable("HTTP 429")] * 3
+    with pytest.raises(Unreadable):
+        compat._fetch("x", "y")

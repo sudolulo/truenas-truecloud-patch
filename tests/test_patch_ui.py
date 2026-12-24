@@ -86,6 +86,21 @@ class TestAgainstRealBundles:
             assert again == patched, "re-patching must be a no-op"
 
 
+# Compiled from the webui's binding with Angular 20.1, 21.2 and 22.2 and minified
+# with esbuild. The last one is 28-dev's layout, where nothing follows the binding.
+@pytest.mark.parametrize("source", [
+    'ir("label",r.l)("filterByProviders",Do(3,oE,r.CloudSyncProviderName.Storj))("required",!0)}',
+    'fr("label",r.l)("filterByProviders",Po(3,hD,r.CloudSyncProviderName.Storj))("required",!0)}',
+    'kr("label",r.l)("filterByProviders",si(2,XC,r.CloudSyncProviderName.Storj))}',
+    'k$("label",r.l)("filterByProviders",$i(2,$C,r$.CloudSyncProviderName.Storj))}',
+], ids=["angular20", "angular21", "angular22", "dollar-names"])
+def test_newer_angular_output(source):
+    patched, count = apply_patch(source)
+    assert count == 1
+    assert '("filterByProviders",["STORJ_IX","S3","B2"])' in patched
+    assert paren_delta(patched) == paren_delta(source)
+
+
 def test_storj_only_bundle_is_recognised():
     assert _match_pattern(REAL_25X)[0] is not None
 

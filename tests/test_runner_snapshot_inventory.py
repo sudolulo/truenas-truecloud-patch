@@ -11,7 +11,7 @@ def test_runner_inventory_failure_is_swept_before_upload(monkeypatch):
     calls = []
     def fail(*args, **kwargs):
         raise tn.StagingError('inventory mismatch')
-    monkeypatch.setattr(tn, 'verify_runner_snapshot', fail)
+    monkeypatch.setattr(tn, 'verify_excluded_snapshot', fail)
     monkeypatch.setattr(tn, 'delete_snapshot_tree',
                         lambda mw, snapshot, **kw: calls.append(snapshot) or [])
     def no_stage(*args):
@@ -22,5 +22,5 @@ def test_runner_inventory_failure_is_swept_before_upload(monkeypatch):
     exec(block[block.index('if _tc_nested is not None:'):], ns)
     with pytest.raises(tn.StagingError, match='inventory mismatch'):
         ns['_tc_stage'](SimpleNamespace(), '/mnt/Tap', 'cloud_backup-5',
-                        'Tap@cloud_backup-5-current', '/snapshot', True)
+                        'Tap@cloud_backup-5-current', '/snapshot', ('Tap/vm',))
     assert calls == ['Tap@cloud_backup-5-current']

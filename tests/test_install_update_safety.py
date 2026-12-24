@@ -76,34 +76,136 @@ def test_rollback_check_does_not_checkout_install_or_change_history(deployment):
     assert target in result.stdout
 
 
-@pytest.mark.parametrize('existing', [False, True])
-def test_installer_serializes_exact_script_path(tmp_path, existing):
-    repo = tmp_path / 'patch"copy\\backslash'
-    (repo / 'patch').mkdir(parents=True)
-    (repo / 'install.sh').write_text((ROOT / 'install.sh').read_text())
-    (repo / 'patch/apply.sh').write_text('exit 0\n')
+@pytest.fixture
+def nas(tmp_path):
+    """PATH with a fake TrueNAS: /mnt-like pools, midclt, findmnt and systemctl."""
     bin_dir = tmp_path / 'bin'
     bin_dir.mkdir()
+    state = {'hooks': [], 'jobs': [], 'pools': [], 'boot': 'boot-pool'}
     executable(bin_dir / 'id', '#!/bin/sh\necho 0\n')
-    executable(bin_dir / 'systemctl', '#!/bin/sh\nexit 0\n')
+    executable(bin_dir / 'systemctl', f'#!/bin/sh\necho "$@" >> "{tmp_path}/systemctl.log"\n')
+    executable(bin_dir / 'findmnt', '#!/bin/sh\n[ "$2" = SOURCE ] && echo "${FAKE_SOURCE:-tank/apps}" || echo zfs\n')
     executable(bin_dir / 'midclt', f'''#!{PYTHON}
 import json, sys
 from pathlib import Path
+state = json.loads(Path({str(tmp_path / 'state.json')!r}).read_text())
 method = sys.argv[2]
 if method == 'system.version': print('TrueNAS-25.10.4')
-elif method == 'initshutdownscript.query':
-    print(json.dumps([{{'id': 7, 'comment': 'TrueCloud provider patch (S3/B2)'}}] if {existing!r} else []))
+elif method == 'boot.pool_name': print(state['boot'])
+elif method == 'pool.query': print(json.dumps(state['pools']))
+elif method == 'core.get_jobs': print(json.dumps(state['jobs']))
+elif method == 'initshutdownscript.query': print(json.dumps(state['hooks']))
 elif method in ('initshutdownscript.create', 'initshutdownscript.update'):
-    payload = json.loads(sys.argv[-1])
-    Path('registered.json').write_text(json.dumps(payload))
+    Path({str(tmp_path / 'registered.json')!r}).write_text(json.dumps(json.loads(sys.argv[-1])))
 ''')
-    env = dict(os.environ, PATH=f'{bin_dir}:{os.environ["PATH"]}')
-    result = run(['bash', 'install.sh'], repo, env)
+
+    def install(repo, *args, stdin=None, **env):
+        (tmp_path / 'state.json').write_text(json.dumps(state))
+        command = ['bash', '-s', '--', *args] if stdin else ['bash', 'install.sh', *args]
+        return subprocess.run(command, cwd=repo, input=stdin, capture_output=True, text=True,
+                              env=dict(os.environ, PATH=f'{bin_dir}:{os.environ["PATH"]}', **env))
+    return state, install
+
+
+def checkout(path):
+    (path / 'patch').mkdir(parents=True)
+    shutil.copy(ROOT / 'install.sh', path / 'install.sh')
+    shutil.copy(ROOT / 'patch/active_jobs.sh', path / 'patch/active_jobs.sh')
+    (path / 'patch/apply.sh').write_text('exit 0\n')
+    return path
+
+
+@pytest.mark.parametrize('existing', [False, True])
+def test_installer_serializes_exact_script_path(tmp_path, nas, existing):
+    state, install = nas
+    repo = checkout(tmp_path / 'patch"copy\\backslash')
+    if existing:
+        state['hooks'] = [{'id': 7, 'comment': 'TrueCloud provider patch (S3/B2)'}]
+    result = install(repo)
     assert result.returncode == 0, result.stderr
-    payload = json.loads((repo / 'registered.json').read_text())
+    payload = json.loads((tmp_path / 'registered.json').read_text())
     assert payload['script'] == str(repo / 'patch/apply.sh')
     assert payload['enabled'] is True
     assert payload['timeout'] == 120
+
+
+def test_installer_refuses_the_boot_pool(tmp_path, nas):
+    _, install = nas
+    result = install(checkout(tmp_path / 'repo'), FAKE_SOURCE='boot-pool/ROOT/25.10.7/home')
+    assert result.returncode != 0
+    assert 'not on a data pool' in result.stderr
+    assert not (tmp_path / 'registered.json').exists()
+
+
+def test_installer_refuses_to_kill_a_running_backup_unless_forced(tmp_path, nas):
+    state, install = nas
+    repo = checkout(tmp_path / 'repo')
+    state['jobs'] = [{'id': 9, 'method': 'cloud_backup.sync', 'state': 'RUNNING'}]
+    result = install(repo)
+    assert result.returncode != 0
+    assert 'cloud_backup.sync (job 9' in result.stderr
+    assert not (tmp_path / 'registered.json').exists()
+    assert not (tmp_path / 'systemctl.log').exists()
+    assert install(repo, '--force').returncode == 0
+    state['jobs'] = [{'id': 10, 'method': 'pool.scrub.scrub', 'state': 'RUNNING'}]
+    assert install(repo).returncode == 0
+
+
+def test_piped_installer_puts_the_newest_release_on_the_pool(tmp_path, nas):
+    state, install = nas
+    source = checkout(tmp_path / 'source')
+    git(source, 'init', '-q')
+    git(source, 'config', 'user.email', 'fixture@example.invalid')
+    git(source, 'config', 'user.name', 'Fixture')
+    (source / 'install.sh').write_text('echo "installed from $(dirname "$0") with $*"\n')
+    git(source, 'add', '.')
+    git(source, 'commit', '-qm', 'release')
+    for tag in ('v0.9.0', 'v0.10.0', 'v0.11.0-rc1'):
+        git(source, 'tag', tag)
+    for name in ('tank', 'tap'):
+        (tmp_path / name).mkdir()
+        state['pools'].append({'name': name, 'path': str(tmp_path / name)})
+    script = (ROOT / 'install.sh').read_text()
+    target = tmp_path / 'tap/truenas-truecloud-patch'
+
+    def pipe(*args):
+        return install(tmp_path, *args, stdin=script, TRUECLOUD_REPO=str(source))
+
+    assert 'no mounted pool' in pipe('--pool', 'nope').stderr
+    result = pipe('--pool', 'tap', '--enable-nested-snapshots')
+    assert result.returncode == 0, result.stderr
+    assert 'Installing v0.10.0' in result.stdout
+    assert f'installed from {target} with --enable-nested-snapshots' in result.stdout
+
+    state['hooks'] = [{'id': 7, 'comment': 'TrueCloud provider patch (S3/B2)',
+                       'script': f'{target}/patch/apply.sh'}]
+    result = pipe()
+    assert result.returncode != 0
+    assert f'bash {target}/update.sh' in result.stderr
+
+
+def test_update_refuses_before_checkout_while_a_backup_runs(deployment):
+    repo, bin_dir, _, prior, target = deployment
+    (repo / 'patch').mkdir()
+    shutil.copy(ROOT / 'patch/active_jobs.sh', repo / 'patch/active_jobs.sh')
+    executable(bin_dir / 'midclt',
+               '#!/bin/sh\necho \'[{"id": 9, "method": "cloud_backup.sync", "state": "RUNNING"}]\'\n')
+    result = update(deployment, '--to', target, '--yes')
+    assert result.returncode != 0
+    assert 'cloud_backup.sync' in result.stderr
+    assert git(repo, 'rev-parse', 'HEAD') == prior
+    assert update(deployment, '--to', target, '--yes', '--force').returncode == 0
+    assert git(repo, 'rev-parse', 'HEAD') == target
+
+
+def test_update_works_on_a_checkout_owned_by_another_user(deployment):
+    repo, _, env, _, target = deployment
+    # git's own test hook for "someone else owns this repository". --rollback does not
+    # fetch: this fixture's remote is a local path, which git checks separately.
+    (repo / '.update_previous').write_text(target + '\n')
+    result = run(['bash', 'update.sh', '--rollback', '--check'], repo,
+                 dict(env, GIT_TEST_ASSUME_DIFFERENT_OWNER='1'))
+    assert result.returncode == 0, result.stderr
 
 
 @pytest.mark.parametrize('shape', ['exact', 'ancestor', 'descendant', 'ignored', 'ignored-ancestor', 'ignored-descendant'])

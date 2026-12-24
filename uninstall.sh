@@ -21,6 +21,9 @@ if ! command -v midclt &>/dev/null; then
     exit 1
 fi
 
+[ "${1:-}" = "--force" ] && export TRUECLOUD_FORCE=1
+bash "$PATCH_DIR/patch/active_jobs.sh" || exit 1
+
 # ── Remove PREINIT hook ───────────────────────────────────────────────────────
 
 echo "Removing PREINIT boot hook ..."

@@ -93,40 +93,26 @@ its parent snapshot between runs. Stock's `.zfs/snapshot/<name>-<timestamp>/`
 path changes every run, defeating restic's parent detection and forcing a full
 re-scan each time.
 
-### Local task5 runner exclusion
+### Leaving a zvol out of the snapshot
 
-On this installation only, `cloud_backup-5` at exactly `/mnt/Tap` excludes the
-zvols `Tap/depot-vm/root` and `Tap/depot-vm/scratch` from recursive snapshot
-creation. Periodic-snapshot exclusions do not apply to TrueCloud snapshots;
-these two transient runner disks must not pin broker rollback. All other tasks,
-paths and Cloud Sync calls retain stock snapshot creation.
+The recursive snapshot also covers zvols (VM disks), although their contents are never
+uploaded: only filesystems enter the staging tree. Normally that is harmless. If a
+snapshot on a particular zvol gets in the way, for example because something rolls that
+disk back during the backup, exclude it by creating `snapshot_excludes.json` in the
+patch directory. Keys are task IDs, values are full zvol names:
 
-The patch checks both exact names are volumes before creating a snapshot (and
-again afterwards), then verifies the full ZFS dataset inventory against the
-created snapshot names: every other filesystem **and volume** must have its
-snapshot, and the excluded two must not. A renamed, missing or filesystem runner
-dataset fails the job instead of widening the exclusion. Only filesystems enter
-the staging tree, so neither zvol is uploaded to restic; ordinary child
-filesystems, including any with similar names, keep the missing-snapshot guard.
-Sweep still enumerates actual snapshot names without exclusions, so it also
-reclaims an old run that included the runner disks.
+```json
+{"5": ["tank/vms/scratch", "tank/vms/build"]}
+```
 
-Deployment requires a quiet window with no running or waiting TrueCloud backup
-jobs: record the installed checkout's previous SHA, check out the reviewed
-revision in that existing checkout, then run `bash install.sh` (nested snapshots
-must already be enabled). This restarts middlewared. Do not run the installer
-while a backup is active. The next task5 run automatically checks its inventory
-before staging/upload. During that run inspect its exact timestamped ZFS snapshot
-inventory too: both runner names must be absent and every other Tap dataset present. Confirm the inventory log and a real child
-filesystem listing in restic after success, plus no leftover snapshots/mounts.
-This change has fixture coverage, not live TrueNAS verification yet.
+It is read at the start of every run, so no restart is needed. Git ignores the file and
+updates keep it.
 
-To roll back, first stop scheduling new backups and wait for all running/waiting
-backup jobs to finish, record any surviving snapshots/mounts, check out the
-previously recorded SHA, and run `bash install.sh` again. Do not use uninstall as
-a rollback: it removes providers as well. The previous revision again snapshots
-runner disks; keep task5 paused if that would block broker rollback. Never destroy
-snapshots used by an active backup.
+An exclusion can never hide backed-up data. The backup **fails** if the file cannot be
+parsed, or if an entry is not an existing zvol inside the dataset being snapshotted.
+After the snapshot, every other dataset and zvol must have been captured. Cleanup
+ignores the exclusions, so it still removes older snapshots of an excluded zvol.
+Periodic-snapshot exclusions set in TrueNAS do not apply to TrueCloud Backup.
 
 ### Snapshot lifecycle
 
