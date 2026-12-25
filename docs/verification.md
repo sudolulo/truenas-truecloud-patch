@@ -10,6 +10,29 @@ matrix.
 
 ---
 
+## v0.10.0 — TrueNAS 25.10.7 (production hardware)
+
+Task 5 (`/mnt/Tap`, Backblaze B2, `snapshot = true`, two VM zvols left out with
+`snapshot_excludes.json`) ran on both final candidates. v0.10.0 is the same commit as rc3.
+
+| Candidate | Run | Staged | Result | Snapshots left behind |
+| --- | --- | --- | --- | --- |
+| rc2 | started by hand, 93 min | 259 datasets | SUCCESS | 2, recorded for the next run |
+| rc3 | scheduled, 32 min | 259 datasets | SUCCESS | 0, and the 2 from rc2 were removed |
+
+The two rc2 leftovers were still busy after four delete attempts, the case described in
+[Snapshot lifecycle](nested-snapshots.md#snapshot-lifecycle). No staging mounts were left
+after the rc3 run. The rc2 run was slower in both the upload (51 against 19 minutes) and
+restic's prune (39 against 12); the cause was not established.
+
+**The restore.** The child dataset `apps/singbox` (12 files, 9 MB) was restored from the
+rc2 backup and compared with the ZFS snapshot it was taken from: identical.
+
+**Upgrade path.** `update.sh` moved the box from rc2 to rc3. Its first attempt refused
+because an app was being stopped; it changed nothing, and a retry succeeded.
+
+The box was not rebooted on this version.
+
 ## v0.7.0 — TrueNAS 25.10.4 (production hardware)
 
 Six live TrueCloud tasks, all `snapshot = true`, backing up to Backblaze B2. Three were
