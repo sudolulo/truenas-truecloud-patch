@@ -41,7 +41,7 @@ jobs:
     name: ci (shell + python 3.11-3.13)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Pinned to a release tag, not @master: a third-party action on a moving
       # branch runs whatever that branch contains at the time CI fires.
